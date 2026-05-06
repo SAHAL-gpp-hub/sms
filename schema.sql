@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict aJBiJetj013C1iC6tJfwma8jttyhvA3iEE9XpfkL2KFUwK0sV2rvdciGSxUL2cY
+\restrict Cr7XrihQomtVqy1eDeNw55KcZl2if0eBQZsIcZ6Po0FW4eEkr7Qk075aHNmOlQQ
 
 -- Dumped from database version 15.17
 -- Dumped by pg_dump version 15.17
@@ -31,7 +31,11 @@ CREATE TYPE public.auditoperationenum AS ENUM (
     'lock_marks',
     'issue_tc',
     'clone_subjects',
-    'clone_fees'
+    'clone_fees',
+    'student_activation_started',
+    'student_activation_verified',
+    'student_activation_completed',
+    'student_activation_failed'
 );
 
 
@@ -264,7 +268,7 @@ ALTER SEQUENCE public.attendance_id_seq OWNED BY public.attendance.id;
 
 CREATE TABLE public.audit_logs (
     id integer NOT NULL,
-    operation character varying(50) NOT NULL,
+    operation public.auditoperationenum NOT NULL,
     performed_by integer,
     academic_year_id integer,
     class_id integer,
@@ -354,7 +358,8 @@ CREATE TABLE public.enrollments (
     promotion_status character varying(20) DEFAULT 'not_started'::character varying NOT NULL,
     enrolled_on date DEFAULT CURRENT_DATE NOT NULL,
     reason_for_leaving text,
-    created_at timestamp with time zone DEFAULT now()
+    created_at timestamp with time zone DEFAULT now(),
+    original_roll_number character varying(30)
 );
 
 
@@ -391,7 +396,7 @@ CREATE TABLE public.exam_subject_configs (
     exam_id integer NOT NULL,
     subject_id integer NOT NULL,
     max_theory integer NOT NULL,
-    max_practical integer NOT NULL
+    max_practical integer DEFAULT 0 NOT NULL
 );
 
 
@@ -612,6 +617,109 @@ ALTER SEQUENCE public.marks_id_seq OWNED BY public.marks.id;
 
 
 --
+-- Name: notification_outbox; Type: TABLE; Schema: public; Owner: sms_user
+--
+
+CREATE TABLE public.notification_outbox (
+    id integer NOT NULL,
+    provider character varying(20) NOT NULL,
+    destination character varying(255) NOT NULL,
+    subject character varying(255),
+    body text NOT NULL,
+    payload json,
+    status character varying(20) NOT NULL,
+    attempts integer NOT NULL,
+    max_attempts integer NOT NULL,
+    next_attempt_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_error text,
+    sent_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now()
+);
+
+
+ALTER TABLE public.notification_outbox OWNER TO sms_user;
+
+--
+-- Name: notification_outbox_id_seq; Type: SEQUENCE; Schema: public; Owner: sms_user
+--
+
+CREATE SEQUENCE public.notification_outbox_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER TABLE public.notification_outbox_id_seq OWNER TO sms_user;
+
+--
+-- Name: notification_outbox_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: sms_user
+--
+
+ALTER SEQUENCE public.notification_outbox_id_seq OWNED BY public.notification_outbox.id;
+
+
+--
+-- Name: otp_verifications; Type: TABLE; Schema: public; Owner: sms_user
+--
+
+CREATE TABLE public.otp_verifications (
+    id integer NOT NULL,
+    activation_request_id integer NOT NULL,
+    provider character varying(20) NOT NULL,
+    destination_fingerprint character varying(64) NOT NULL,
+    otp_hash character varying(128) NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    verified_at timestamp with time zone,
+    attempt_count integer NOT NULL,
+    max_attempts integer NOT NULL,
+    resend_available_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now()
+);
+
+
+ALTER TABLE public.otp_verifications OWNER TO sms_user;
+
+--
+-- Name: otp_verifications_id_seq; Type: SEQUENCE; Schema: public; Owner: sms_user
+--
+
+CREATE SEQUENCE public.otp_verifications_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER TABLE public.otp_verifications_id_seq OWNER TO sms_user;
+
+--
+-- Name: otp_verifications_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: sms_user
+--
+
+ALTER SEQUENCE public.otp_verifications_id_seq OWNED BY public.otp_verifications.id;
+
+
+--
+-- Name: receipt_number_seq; Type: SEQUENCE; Schema: public; Owner: sms_user
+--
+
+CREATE SEQUENCE public.receipt_number_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER TABLE public.receipt_number_seq OWNER TO sms_user;
+
+--
 -- Name: report_cards; Type: TABLE; Schema: public; Owner: sms_user
 --
 
@@ -648,6 +756,54 @@ ALTER TABLE public.report_cards_id_seq OWNER TO sms_user;
 --
 
 ALTER SEQUENCE public.report_cards_id_seq OWNED BY public.report_cards.id;
+
+
+--
+-- Name: student_activation_requests; Type: TABLE; Schema: public; Owner: sms_user
+--
+
+CREATE TABLE public.student_activation_requests (
+    id integer NOT NULL,
+    activation_id character varying(36) NOT NULL,
+    student_id integer NOT NULL,
+    account_type character varying(20) NOT NULL,
+    destination character varying(255) NOT NULL,
+    destination_fingerprint character varying(64) NOT NULL,
+    status character varying(20) NOT NULL,
+    verified_at timestamp with time zone,
+    completed_at timestamp with time zone,
+    expires_at timestamp with time zone NOT NULL,
+    resend_count integer NOT NULL,
+    locked_until timestamp with time zone,
+    request_ip character varying(64),
+    user_agent character varying(255),
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now()
+);
+
+
+ALTER TABLE public.student_activation_requests OWNER TO sms_user;
+
+--
+-- Name: student_activation_requests_id_seq; Type: SEQUENCE; Schema: public; Owner: sms_user
+--
+
+CREATE SEQUENCE public.student_activation_requests_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER TABLE public.student_activation_requests_id_seq OWNER TO sms_user;
+
+--
+-- Name: student_activation_requests_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: sms_user
+--
+
+ALTER SEQUENCE public.student_activation_requests_id_seq OWNED BY public.student_activation_requests.id;
 
 
 --
@@ -712,13 +868,17 @@ CREATE TABLE public.students (
     aadhar_last4 character varying(4),
     admission_date date NOT NULL,
     academic_year_id integer NOT NULL,
-    student_user_id integer,
-    parent_user_id integer,
     status public.studentstatusenum,
     photo_path character varying(255),
     created_at timestamp with time zone DEFAULT now(),
+    student_user_id integer,
+    parent_user_id integer,
     reason_for_leaving text,
-    previous_school text
+    previous_school text,
+    student_email character varying(100),
+    student_phone character varying(20),
+    guardian_email character varying(100),
+    guardian_phone character varying(20)
 );
 
 
@@ -757,7 +917,7 @@ CREATE TABLE public.subjects (
     max_theory integer,
     max_practical integer,
     subject_type character varying(20),
-    is_active boolean NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
     code character varying(20),
     is_exam_eligible boolean DEFAULT true NOT NULL,
     passing_marks integer
@@ -787,6 +947,20 @@ ALTER TABLE public.subjects_id_seq OWNER TO sms_user;
 
 ALTER SEQUENCE public.subjects_id_seq OWNED BY public.subjects.id;
 
+
+--
+-- Name: tc_number_seq; Type: SEQUENCE; Schema: public; Owner: sms_user
+--
+
+CREATE SEQUENCE public.tc_number_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER TABLE public.tc_number_seq OWNER TO sms_user;
 
 --
 -- Name: teacher_class_assignments; Type: TABLE; Schema: public; Owner: sms_user
@@ -833,7 +1007,8 @@ ALTER SEQUENCE public.teacher_class_assignments_id_seq OWNED BY public.teacher_c
 CREATE TABLE public.token_blocklist (
     id integer NOT NULL,
     jti character varying(36) NOT NULL,
-    created_at timestamp with time zone DEFAULT now()
+    created_at timestamp with time zone DEFAULT now(),
+    expires_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 
@@ -859,6 +1034,44 @@ ALTER TABLE public.token_blocklist_id_seq OWNER TO sms_user;
 --
 
 ALTER SEQUENCE public.token_blocklist_id_seq OWNED BY public.token_blocklist.id;
+
+
+--
+-- Name: transfer_certificates; Type: TABLE; Schema: public; Owner: sms_user
+--
+
+CREATE TABLE public.transfer_certificates (
+    id integer NOT NULL,
+    tc_number character varying(30) NOT NULL,
+    student_id integer NOT NULL,
+    reason text,
+    conduct character varying(100),
+    issued_at timestamp with time zone DEFAULT now()
+);
+
+
+ALTER TABLE public.transfer_certificates OWNER TO sms_user;
+
+--
+-- Name: transfer_certificates_id_seq; Type: SEQUENCE; Schema: public; Owner: sms_user
+--
+
+CREATE SEQUENCE public.transfer_certificates_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER TABLE public.transfer_certificates_id_seq OWNER TO sms_user;
+
+--
+-- Name: transfer_certificates_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: sms_user
+--
+
+ALTER SEQUENCE public.transfer_certificates_id_seq OWNED BY public.transfer_certificates.id;
 
 
 --
@@ -985,10 +1198,31 @@ ALTER TABLE ONLY public.marks ALTER COLUMN id SET DEFAULT nextval('public.marks_
 
 
 --
+-- Name: notification_outbox id; Type: DEFAULT; Schema: public; Owner: sms_user
+--
+
+ALTER TABLE ONLY public.notification_outbox ALTER COLUMN id SET DEFAULT nextval('public.notification_outbox_id_seq'::regclass);
+
+
+--
+-- Name: otp_verifications id; Type: DEFAULT; Schema: public; Owner: sms_user
+--
+
+ALTER TABLE ONLY public.otp_verifications ALTER COLUMN id SET DEFAULT nextval('public.otp_verifications_id_seq'::regclass);
+
+
+--
 -- Name: report_cards id; Type: DEFAULT; Schema: public; Owner: sms_user
 --
 
 ALTER TABLE ONLY public.report_cards ALTER COLUMN id SET DEFAULT nextval('public.report_cards_id_seq'::regclass);
+
+
+--
+-- Name: student_activation_requests id; Type: DEFAULT; Schema: public; Owner: sms_user
+--
+
+ALTER TABLE ONLY public.student_activation_requests ALTER COLUMN id SET DEFAULT nextval('public.student_activation_requests_id_seq'::regclass);
 
 
 --
@@ -1024,6 +1258,13 @@ ALTER TABLE ONLY public.teacher_class_assignments ALTER COLUMN id SET DEFAULT ne
 --
 
 ALTER TABLE ONLY public.token_blocklist ALTER COLUMN id SET DEFAULT nextval('public.token_blocklist_id_seq'::regclass);
+
+
+--
+-- Name: transfer_certificates id; Type: DEFAULT; Schema: public; Owner: sms_user
+--
+
+ALTER TABLE ONLY public.transfer_certificates ALTER COLUMN id SET DEFAULT nextval('public.transfer_certificates_id_seq'::regclass);
 
 
 --
@@ -1154,11 +1395,35 @@ ALTER TABLE ONLY public.marks
 
 
 --
+-- Name: notification_outbox notification_outbox_pkey; Type: CONSTRAINT; Schema: public; Owner: sms_user
+--
+
+ALTER TABLE ONLY public.notification_outbox
+    ADD CONSTRAINT notification_outbox_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: otp_verifications otp_verifications_pkey; Type: CONSTRAINT; Schema: public; Owner: sms_user
+--
+
+ALTER TABLE ONLY public.otp_verifications
+    ADD CONSTRAINT otp_verifications_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: report_cards report_cards_pkey; Type: CONSTRAINT; Schema: public; Owner: sms_user
 --
 
 ALTER TABLE ONLY public.report_cards
     ADD CONSTRAINT report_cards_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: student_activation_requests student_activation_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: sms_user
+--
+
+ALTER TABLE ONLY public.student_activation_requests
+    ADD CONSTRAINT student_activation_requests_pkey PRIMARY KEY (id);
 
 
 --
@@ -1202,19 +1467,19 @@ ALTER TABLE ONLY public.teacher_class_assignments
 
 
 --
--- Name: token_blocklist token_blocklist_jti_key; Type: CONSTRAINT; Schema: public; Owner: sms_user
---
-
-ALTER TABLE ONLY public.token_blocklist
-    ADD CONSTRAINT token_blocklist_jti_key UNIQUE (jti);
-
-
---
 -- Name: token_blocklist token_blocklist_pkey; Type: CONSTRAINT; Schema: public; Owner: sms_user
 --
 
 ALTER TABLE ONLY public.token_blocklist
     ADD CONSTRAINT token_blocklist_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: transfer_certificates transfer_certificates_pkey; Type: CONSTRAINT; Schema: public; Owner: sms_user
+--
+
+ALTER TABLE ONLY public.transfer_certificates
+    ADD CONSTRAINT transfer_certificates_pkey PRIMARY KEY (id);
 
 
 --
@@ -1255,6 +1520,14 @@ ALTER TABLE ONLY public.marks
 
 ALTER TABLE ONLY public.report_cards
     ADD CONSTRAINT uq_report_card_enrollment_exam UNIQUE (enrollment_id, exam_id);
+
+
+--
+-- Name: students uq_students_student_user_id; Type: CONSTRAINT; Schema: public; Owner: sms_user
+--
+
+ALTER TABLE ONLY public.students
+    ADD CONSTRAINT uq_students_student_user_id UNIQUE (student_user_id);
 
 
 --
@@ -1331,10 +1604,80 @@ CREATE INDEX ix_enrollments_year_class ON public.enrollments USING btree (academ
 
 
 --
+-- Name: ix_exam_subject_configs_exam_id; Type: INDEX; Schema: public; Owner: sms_user
+--
+
+CREATE INDEX ix_exam_subject_configs_exam_id ON public.exam_subject_configs USING btree (exam_id);
+
+
+--
 -- Name: ix_marks_student_exam; Type: INDEX; Schema: public; Owner: sms_user
 --
 
 CREATE INDEX ix_marks_student_exam ON public.marks USING btree (student_id, exam_id);
+
+
+--
+-- Name: ix_notification_outbox_next_attempt_at; Type: INDEX; Schema: public; Owner: sms_user
+--
+
+CREATE INDEX ix_notification_outbox_next_attempt_at ON public.notification_outbox USING btree (next_attempt_at);
+
+
+--
+-- Name: ix_notification_outbox_status; Type: INDEX; Schema: public; Owner: sms_user
+--
+
+CREATE INDEX ix_notification_outbox_status ON public.notification_outbox USING btree (status);
+
+
+--
+-- Name: ix_otp_verifications_activation_request_id; Type: INDEX; Schema: public; Owner: sms_user
+--
+
+CREATE INDEX ix_otp_verifications_activation_request_id ON public.otp_verifications USING btree (activation_request_id);
+
+
+--
+-- Name: ix_otp_verifications_destination_fingerprint; Type: INDEX; Schema: public; Owner: sms_user
+--
+
+CREATE INDEX ix_otp_verifications_destination_fingerprint ON public.otp_verifications USING btree (destination_fingerprint);
+
+
+--
+-- Name: ix_otp_verifications_expires_at; Type: INDEX; Schema: public; Owner: sms_user
+--
+
+CREATE INDEX ix_otp_verifications_expires_at ON public.otp_verifications USING btree (expires_at);
+
+
+--
+-- Name: ix_student_activation_requests_activation_id; Type: INDEX; Schema: public; Owner: sms_user
+--
+
+CREATE UNIQUE INDEX ix_student_activation_requests_activation_id ON public.student_activation_requests USING btree (activation_id);
+
+
+--
+-- Name: ix_student_activation_requests_destination_fingerprint; Type: INDEX; Schema: public; Owner: sms_user
+--
+
+CREATE INDEX ix_student_activation_requests_destination_fingerprint ON public.student_activation_requests USING btree (destination_fingerprint);
+
+
+--
+-- Name: ix_student_activation_requests_expires_at; Type: INDEX; Schema: public; Owner: sms_user
+--
+
+CREATE INDEX ix_student_activation_requests_expires_at ON public.student_activation_requests USING btree (expires_at);
+
+
+--
+-- Name: ix_student_activation_requests_student_id; Type: INDEX; Schema: public; Owner: sms_user
+--
+
+CREATE INDEX ix_student_activation_requests_student_id ON public.student_activation_requests USING btree (student_id);
 
 
 --
@@ -1359,6 +1702,13 @@ CREATE INDEX ix_students_gr_number ON public.students USING btree (gr_number);
 
 
 --
+-- Name: ix_students_guardian_email; Type: INDEX; Schema: public; Owner: sms_user
+--
+
+CREATE INDEX ix_students_guardian_email ON public.students USING btree (guardian_email);
+
+
+--
 -- Name: ix_students_status; Type: INDEX; Schema: public; Owner: sms_user
 --
 
@@ -1366,10 +1716,31 @@ CREATE INDEX ix_students_status ON public.students USING btree (status);
 
 
 --
+-- Name: ix_students_student_email; Type: INDEX; Schema: public; Owner: sms_user
+--
+
+CREATE UNIQUE INDEX ix_students_student_email ON public.students USING btree (student_email);
+
+
+--
 -- Name: ix_token_blocklist_jti; Type: INDEX; Schema: public; Owner: sms_user
 --
 
-CREATE INDEX ix_token_blocklist_jti ON public.token_blocklist USING btree (jti);
+CREATE UNIQUE INDEX ix_token_blocklist_jti ON public.token_blocklist USING btree (jti);
+
+
+--
+-- Name: ix_transfer_certificates_student_id; Type: INDEX; Schema: public; Owner: sms_user
+--
+
+CREATE INDEX ix_transfer_certificates_student_id ON public.transfer_certificates USING btree (student_id);
+
+
+--
+-- Name: ix_transfer_certificates_tc_number; Type: INDEX; Schema: public; Owner: sms_user
+--
+
+CREATE UNIQUE INDEX ix_transfer_certificates_tc_number ON public.transfer_certificates USING btree (tc_number);
 
 
 --
@@ -1509,6 +1880,22 @@ ALTER TABLE ONLY public.student_fees
 
 
 --
+-- Name: students fk_students_parent_user_id_users; Type: FK CONSTRAINT; Schema: public; Owner: sms_user
+--
+
+ALTER TABLE ONLY public.students
+    ADD CONSTRAINT fk_students_parent_user_id_users FOREIGN KEY (parent_user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: students fk_students_student_user_id_users; Type: FK CONSTRAINT; Schema: public; Owner: sms_user
+--
+
+ALTER TABLE ONLY public.students
+    ADD CONSTRAINT fk_students_student_user_id_users FOREIGN KEY (student_user_id) REFERENCES public.users(id);
+
+
+--
 -- Name: marks marks_exam_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: sms_user
 --
 
@@ -1533,6 +1920,14 @@ ALTER TABLE ONLY public.marks
 
 
 --
+-- Name: otp_verifications otp_verifications_activation_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: sms_user
+--
+
+ALTER TABLE ONLY public.otp_verifications
+    ADD CONSTRAINT otp_verifications_activation_request_id_fkey FOREIGN KEY (activation_request_id) REFERENCES public.student_activation_requests(id) ON DELETE CASCADE;
+
+
+--
 -- Name: report_cards report_cards_enrollment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: sms_user
 --
 
@@ -1546,6 +1941,14 @@ ALTER TABLE ONLY public.report_cards
 
 ALTER TABLE ONLY public.report_cards
     ADD CONSTRAINT report_cards_exam_id_fkey FOREIGN KEY (exam_id) REFERENCES public.exams(id);
+
+
+--
+-- Name: student_activation_requests student_activation_requests_student_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: sms_user
+--
+
+ALTER TABLE ONLY public.student_activation_requests
+    ADD CONSTRAINT student_activation_requests_student_id_fkey FOREIGN KEY (student_id) REFERENCES public.students(id) ON DELETE CASCADE;
 
 
 --
@@ -1589,22 +1992,6 @@ ALTER TABLE ONLY public.students
 
 
 --
--- Name: students students_parent_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: sms_user
---
-
-ALTER TABLE ONLY public.students
-    ADD CONSTRAINT students_parent_user_id_fkey FOREIGN KEY (parent_user_id) REFERENCES public.users(id);
-
-
---
--- Name: students students_student_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: sms_user
---
-
-ALTER TABLE ONLY public.students
-    ADD CONSTRAINT students_student_user_id_fkey FOREIGN KEY (student_user_id) REFERENCES public.users(id);
-
-
---
 -- Name: subjects subjects_class_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: sms_user
 --
 
@@ -1645,8 +2032,16 @@ ALTER TABLE ONLY public.teacher_class_assignments
 
 
 --
+-- Name: transfer_certificates transfer_certificates_student_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: sms_user
+--
+
+ALTER TABLE ONLY public.transfer_certificates
+    ADD CONSTRAINT transfer_certificates_student_id_fkey FOREIGN KEY (student_id) REFERENCES public.students(id);
+
+
+--
 -- PostgreSQL database dump complete
 --
 
-\unrestrict aJBiJetj013C1iC6tJfwma8jttyhvA3iEE9XpfkL2KFUwK0sV2rvdciGSxUL2cY
+\unrestrict Cr7XrihQomtVqy1eDeNw55KcZl2if0eBQZsIcZ6Po0FW4eEkr7Qk075aHNmOlQQ
 
