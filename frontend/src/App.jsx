@@ -2,6 +2,7 @@
 import { Suspense, lazy, useEffect } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
+import { SpeedInsights } from '@vercel/speed-insights/react'
 import { getRole, getToken, getTokenExpiry, normalizeAuthUser, setAuthUser, setToken } from './services/auth'
 import { authAPI, warmCurrentYearCache, yearendAPI } from './services/api'
 import ErrorBoundary from './components/ErrorBoundary'
@@ -108,6 +109,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthHydrator />
+      <SpeedInsights />
       <ErrorBoundary>
         <Suspense fallback={<RouteFallback />}>
           <Routes>
