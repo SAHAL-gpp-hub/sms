@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.base_models import OnlinePaymentOrder, StudentFee
-from app.routers.auth import CurrentUser, ensure_student_access, require_role
+from app.routers.auth import CurrentUser, ensure_student_access, require_role, limiter
 from app.schemas.payments import (
     CreateOrderRequest,
     CreateOrderResponse,
@@ -21,7 +21,9 @@ public_router = APIRouter(prefix="/api/v1/payments", tags=["Online Payments"])
 
 
 @router.post("/create-order", response_model=CreateOrderResponse)
+@limiter.limit("10/minute")
 def create_order(
+    request: Request,
     body: CreateOrderRequest,
     db: Session = Depends(get_db),
     user: CurrentUser = Depends(require_role("admin", "parent")),
@@ -38,7 +40,9 @@ def create_order(
 
 
 @router.post("/verify", response_model=VerifyPaymentResponse)
+@limiter.limit("10/minute")
 def verify_payment(
+    request: Request,
     body: VerifyPaymentRequest,
     db: Session = Depends(get_db),
     user: CurrentUser = Depends(require_role("admin", "parent")),

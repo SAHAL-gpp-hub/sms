@@ -4,6 +4,7 @@ import toast from 'react-hot-toast'
 import { usePortalContext } from '../../layouts/portalContext'
 import { extractPaymentError, feeAPI, paymentAPI, portalAPI } from '../../services/api'
 import { PaymentOptions } from '../../components/fees/PaymentOptions'
+import { SCHOOL_NAME } from '../../config'
 
 const fmt = (n) =>
   new Intl.NumberFormat('en-IN', { style:'currency', currency:'INR', minimumFractionDigits:0 }).format(Number(n) || 0)
@@ -174,7 +175,7 @@ export default function PortalFees() {
         key: order.key_id,
         amount: order.amount,
         currency: order.currency,
-        name: 'Iqra English Medium School',
+        name: SCHOOL_NAME,
         description: 'School fee payment',
         order_id: order.order_id,
         prefill: {

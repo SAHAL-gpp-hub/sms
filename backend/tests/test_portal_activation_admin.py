@@ -11,6 +11,8 @@ from app.core.security import get_password_hash
 from app.main import app
 from app.models.base_models import (
     AcademicYear,
+    AuditLog,
+    AuditOperationEnum,
     Class,
     GenderEnum,
     NotificationOutbox,
@@ -217,3 +219,60 @@ def test_teacher_cannot_queue_activation_email(client):
         headers=_auth(token),
     )
     assert res.status_code == 403
+
+
+def test_admin_can_unlink_parent_and_cache_refreshes(client):
+    db = TestingSessionLocal()
+    parent = User(
+        name="Raj Parent",
+        email="raj.parent@example.com",
+        password_hash=get_password_hash("parent1234"),
+        role="parent",
+        is_active=True,
+    )
+    db.add(parent)
+    db.flush()
+    student = db.query(Student).filter_by(id=1).first()
+    student.parent_user_id = parent.id
+    db.commit()
+    parent_id = parent.id
+    db.close()
+
+    parent_token = _token(client, "raj.parent@example.com", "parent1234")
+    parent_headers = _auth(parent_token)
+    before = client.get("/api/v1/auth/me", headers=parent_headers)
+    assert before.status_code == 200
+    assert before.json()["linked_student_ids"] == [1]
+
+    admin_token = _token(client, "activation-admin@example.com", "admin1234")
+    unlink = client.post(
+        "/api/v1/admin/students/1/unlink-parent",
+        json={"reason": "Guardian email was entered incorrectly"},
+        headers=_auth(admin_token),
+    )
+    assert unlink.status_code == 200, unlink.text
+    assert unlink.json()["old_parent_user_id"] == parent_id
+
+    after = client.get("/api/v1/auth/me", headers=parent_headers)
+    assert after.status_code == 200
+    assert after.json()["linked_student_ids"] == []
+
+    db = TestingSessionLocal()
+    student = db.query(Student).filter_by(id=1).first()
+    audit = (
+        db.query(AuditLog)
+        .filter_by(operation=AuditOperationEnum.student_activation_failed, result="success")
+        .order_by(AuditLog.id.desc())
+        .first()
+    )
+    assert student.parent_user_id is None
+    assert audit is not None
+    assert "parent account unlinked" in audit.error_detail
+    db.close()
+
+    invite = client.post(
+        "/api/v1/admin/portal/invite/1",
+        json={"account_type": "parent"},
+        headers=_auth(admin_token),
+    )
+    assert invite.status_code == 200, invite.text

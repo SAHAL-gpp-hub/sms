@@ -35,6 +35,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.models.base_models import (
+    AcademicYear,
     Attendance, Class, Enrollment, EnrollmentStatusEnum,
     Exam, ExamSubjectConfig, Mark, Subject,
 )
@@ -295,6 +296,13 @@ def attendance_trends(
     today = date.today()
     start = today - timedelta(days=days - 1)
 
+    current_year = (
+        db.query(AcademicYear.id)
+        .filter(AcademicYear.is_current == True)  # noqa: E712
+        .first()
+    )
+    current_year_id = current_year[0] if current_year else None
+
     # Build class_id filter subquery when a class name is provided
     class_filter = None
     if class_name and class_name not in ("All Classes", "all"):
@@ -327,11 +335,22 @@ def attendance_trends(
 
     q = q.group_by(Attendance.date).order_by(Attendance.date)
 
+    enrolled_q = (
+        db.query(func.count(Enrollment.id))
+        .join(Class, Class.id == Enrollment.class_id)
+        .filter(Enrollment.status.in_(ACTIVE_ENROLLMENT_STATUSES))
+    )
+    if current_year_id:
+        enrolled_q = enrolled_q.filter(Enrollment.academic_year_id == current_year_id)
+    if class_name and class_name not in ("All Classes", "all"):
+        enrolled_q = enrolled_q.filter(Class.name == class_name)
+    enrolled_count = int(enrolled_q.scalar() or 0)
+
     # Index results by ISO date string
     by_date: dict[str, dict] = {
         row.att_date.isoformat(): {
             "present": int(row.present or 0),
-            "total":   int(row.total   or 0),
+            "total": int(row.total or 0),
         }
         for row in q.all()
     }
@@ -344,8 +363,29 @@ def attendance_trends(
             pct: float | None = round(
                 (bucket["present"] / bucket["total"]) * 100, 1
             )
+            marked_count = bucket["total"]
+            present_count = bucket["present"]
         else:
             pct = None
-        out.append({"date": d, "attendance_pct": pct})
+            marked_count = 0
+            present_count = 0
+
+        coverage_pct: float | None = None
+        effective_present_pct: float | None = None
+        if enrolled_count > 0:
+            coverage_pct = round((marked_count / enrolled_count) * 100, 1)
+            effective_present_pct = round((present_count / enrolled_count) * 100, 1)
+
+        out.append(
+            {
+                "date": d,
+                "attendance_pct": pct,
+                "marked_count": marked_count,
+                "present_count": present_count,
+                "enrolled_count": enrolled_count,
+                "coverage_pct": coverage_pct,
+                "effective_present_pct": effective_present_pct,
+            }
+        )
 
     return out

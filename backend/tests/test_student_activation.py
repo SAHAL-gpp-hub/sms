@@ -11,6 +11,8 @@ from app.core.security import verify_password
 from app.main import app
 from app.models.base_models import (
     AcademicYear,
+    AuditLog,
+    AuditOperationEnum,
     Class,
     GenderEnum,
     NotificationOutbox,
@@ -151,6 +153,14 @@ def test_start_activation_is_generic_and_hashes_otp(client):
     assert otp.otp_hash != "123456"
     assert outbox.destination == "alice@student.example"
     assert db.query(StudentActivationRequest).count() == 1
+    mismatch_audit = (
+        db.query(AuditLog)
+        .filter_by(operation=AuditOperationEnum.student_activation_failed, result="failed")
+        .order_by(AuditLog.id.desc())
+        .first()
+    )
+    assert mismatch_audit is not None
+    assert "email did not match" in mismatch_audit.error_detail
     db.close()
 
 
@@ -226,6 +236,14 @@ def test_student_activation_completes_and_cannot_be_reused(client):
     user = db.query(User).filter_by(id=student.student_user_id).first()
     assert user.email == "alice@student.example"
     assert verify_password("studentpass1", user.password_hash)
+    failed = (
+        db.query(AuditLog)
+        .filter_by(operation=AuditOperationEnum.student_activation_failed, result="failed")
+        .order_by(AuditLog.id.desc())
+        .first()
+    )
+    assert failed is not None
+    assert "not ready or has expired" in failed.error_detail
     db.close()
 
 
@@ -246,6 +264,15 @@ def test_parent_activation_reuses_one_account_for_siblings(client):
     )
     assert complete_first.status_code == 200
     first_user_id = complete_first.json()["user_id"]
+    parent_token = client.post(
+        "/api/v1/auth/login",
+        data={"username": "parent@example.com", "password": "parentpass1"},
+    )
+    assert parent_token.status_code == 200
+    parent_headers = {"Authorization": f"Bearer {parent_token.json()['access_token']}"}
+    cached_me = client.get("/api/v1/auth/me", headers=parent_headers)
+    assert cached_me.status_code == 200
+    assert cached_me.json()["linked_student_ids"] == complete_first.json()["linked_student_ids"]
 
     second = client.post(
         "/api/v1/student-auth/start-activation",
@@ -264,9 +291,71 @@ def test_parent_activation_reuses_one_account_for_siblings(client):
     assert complete_second.status_code == 200
     assert complete_second.json()["user_id"] == first_user_id
     assert sorted(complete_second.json()["linked_student_ids"]) == sorted(complete_first.json()["linked_student_ids"] + [2])
+    refreshed_me = client.get("/api/v1/auth/me", headers=parent_headers)
+    assert refreshed_me.status_code == 200
+    assert sorted(refreshed_me.json()["linked_student_ids"]) == sorted(complete_second.json()["linked_student_ids"])
 
     db = TestingSessionLocal()
     s1 = db.query(Student).filter_by(student_id="SMS-2026-001").first()
     s2 = db.query(Student).filter_by(student_id="SMS-2026-002").first()
     assert s1.parent_user_id == s2.parent_user_id == first_user_id
+    db.close()
+
+
+def test_parent_activation_rejects_wrong_existing_role_and_audits(client):
+    db = TestingSessionLocal()
+    teacher = User(
+        name="Portal Teacher Conflict",
+        email="teacher-conflict@example.com",
+        password_hash="unused",
+        role="teacher",
+        is_active=True,
+    )
+    db.add(teacher)
+    db.flush()
+    student = Student(
+        student_id="SMS-2026-003",
+        gr_number="GR003",
+        name_en="Cara Smith",
+        name_gu="કારા",
+        dob=date(2015, 7, 20),
+        gender=GenderEnum.F,
+        class_id=1,
+        father_name="Bob Smith",
+        contact="9876543220",
+        guardian_email="teacher-conflict@example.com",
+        guardian_phone="9876543221",
+        admission_date=date(2026, 6, 1),
+        academic_year_id=1,
+        status=StudentStatusEnum.Active,
+    )
+    db.add(student)
+    db.commit()
+    db.close()
+
+    start = client.post(
+        "/api/v1/student-auth/start-activation",
+        json={"identifier": "GR003", "email": "teacher-conflict@example.com", "account_type": "parent"},
+    )
+    assert start.status_code == 200
+    verify = client.post(
+        "/api/v1/student-auth/verify-otp",
+        json={"activation_id": start.json()["activation_id"], "otp": "123456"},
+    )
+    assert verify.status_code == 200
+    complete = client.post(
+        "/api/v1/student-auth/complete-registration",
+        json={"activation_token": verify.json()["activation_token"], "password": "parentpass1"},
+    )
+    assert complete.status_code == 409
+
+    db = TestingSessionLocal()
+    failed = (
+        db.query(AuditLog)
+        .filter_by(operation=AuditOperationEnum.student_activation_failed, result="failed")
+        .order_by(AuditLog.id.desc())
+        .first()
+    )
+    assert failed is not None
+    assert "another portal role" in failed.error_detail
     db.close()

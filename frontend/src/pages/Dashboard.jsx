@@ -639,7 +639,8 @@ export default function Dashboard() {
     staleTime: 60_000,
   })
 
-  // Map API response to chart format — null pct displayed as 0 bar with clear tooltip
+  // Map API response to chart format with explicit coverage so 100% among
+  // marked records does not look like whole-school 100% attendance.
   const realAttendanceTrends = useMemo(() => {
     if (!attendanceTrendsQuery.data || attendanceTrendsQuery.data.length === 0) return []
     return attendanceTrendsQuery.data.map(item => {
@@ -648,10 +649,19 @@ export default function Dashboard() {
       const dateLabel = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
       return {
         name: `${dayLabel} (${dateLabel})`,
-        Percentage: item.attendance_pct,  // may be null — chart renders 0 bar
+        attendancePct: item.attendance_pct,
+        coveragePct: item.coverage_pct,
+        markedCount: item.marked_count ?? 0,
+        presentCount: item.present_count ?? 0,
+        enrolledCount: item.enrolled_count ?? 0,
       }
     })
   }, [attendanceTrendsQuery.data])
+
+  const latestAttendanceTrend = useMemo(() => {
+    if (!realAttendanceTrends.length) return null
+    return realAttendanceTrends[realAttendanceTrends.length - 1]
+  }, [realAttendanceTrends])
 
   // 7. Compute academically sorted filter states for Attendance
   const attendanceClassesList = useMemo(() => {
@@ -673,6 +683,19 @@ export default function Dashboard() {
 
 
   const classFilteredStats = useMemo(() => {
+    if (latestAttendanceTrend?.enrolledCount > 0) {
+      const marked = latestAttendanceTrend.markedCount ?? 0
+      const present = latestAttendanceTrend.presentCount ?? 0
+      const absent = Math.max(marked - present, 0)
+      const notMarked = Math.max((latestAttendanceTrend.enrolledCount ?? 0) - marked, 0)
+      return {
+        present,
+        absent,
+        not_marked: notMarked,
+        total: latestAttendanceTrend.enrolledCount ?? 0,
+      }
+    }
+
     if (selectedAttendanceClass === 'All Classes' || !stats) {
       return {
         present: stats?.attendance_summary?.present ?? 0,
@@ -690,7 +713,7 @@ export default function Dashboard() {
       not_marked: stats?.attendance_summary?.not_marked ?? 0,
       total: stats?.attendance_summary?.total ?? 0,
     }
-  }, [selectedAttendanceClass, stats])
+  }, [latestAttendanceTrend, selectedAttendanceClass, stats])
 
   // Donut chart cell array
   const donutData = useMemo(() => {
@@ -990,7 +1013,7 @@ export default function Dashboard() {
  
             {/* Weekly Attendance Bar Chart (Chart Sub-card for separation) */}
             <div className="chart-sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 14, background: '#f8fafc', border: '1px solid var(--border-default)', borderRadius: 12, flexGrow: 1 }}>
-              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Daily Attendance Rate (%)</span>
+              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Attendance vs Marking Coverage (%)</span>
               <div style={{ width: '100%', height: '100%', minHeight: 210 }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={realAttendanceTrends} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
@@ -1009,13 +1032,30 @@ export default function Dashboard() {
                     />
                     <Tooltip 
                       cursor={{ fill: 'rgba(0,0,0,0.02)' }}
-                      formatter={(value) => [`${value}%`, 'Attendance']}
+                      formatter={(value, key) => {
+                        if (value == null) {
+                          return ['Not marked', key === 'attendancePct' ? 'Attendance % (of marked)' : 'Coverage % (of enrolled)']
+                        }
+                        return [
+                          `${Number(value).toFixed(1)}%`,
+                          key === 'attendancePct' ? 'Attendance % (of marked)' : 'Coverage % (of enrolled)'
+                        ]
+                      }}
+                      labelFormatter={(label, payload) => {
+                        const row = payload?.[0]?.payload
+                        if (!row) return label
+                        return `${label} - Marked ${row.markedCount}/${row.enrolledCount}`
+                      }}
                       contentStyle={{ borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 11, boxShadow: '0 2px 4px rgba(0,0,0,0.02)' }}
                     />
-                    <Bar dataKey="Percentage" fill="#3b82f6" radius={[4, 4, 0, 0]} barSize={18} />
+                    <Bar dataKey="attendancePct" fill="#3b82f6" radius={[4, 4, 0, 0]} barSize={10} name="Attendance % (marked)" />
+                    <Bar dataKey="coveragePct" fill="#94a3b8" radius={[4, 4, 0, 0]} barSize={10} name="Coverage % (enrolled)" />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
+              <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                Blue shows present rate among marked students. Gray shows how much of enrollment was marked.
+              </span>
             </div>
  
           </div>

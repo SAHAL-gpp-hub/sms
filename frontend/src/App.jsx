@@ -30,6 +30,7 @@ const UserManagement = lazy(() => import('./pages/admin/UserManagement'))
 const UserForm = lazy(() => import('./pages/admin/UserForm'))
 const Unauthorized = lazy(() => import('./pages/Unauthorized'))
 const ClassManagement = lazy(() => import('./pages/setup/ClassManagement'))
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'))
 
 // Portal pages
 const PortalDashboard = lazy(() => import('./pages/portal/PortalDashboard'))
@@ -123,6 +124,7 @@ export default function App() {
             <Route path="/activate-account/success" element={<ActivateAccount />} />
             <Route path="/portal/activate-account/success" element={<ActivateAccount />} />
             <Route path="/unauthorized" element={<Unauthorized />} />
+            <Route path="/privacy" element={<PrivacyPolicy />} />
 
             {/* ── Admin / Teacher panel ── */}
             <Route path="/" element={<ProtectedRoute><Layout /></ProtectedRoute>}>

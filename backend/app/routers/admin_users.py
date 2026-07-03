@@ -1,4 +1,5 @@
 from datetime import date, datetime, timedelta, timezone
+import json
 import secrets
 from typing import Optional, Union
 
@@ -11,8 +12,8 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.config import settings
 from app.core.security import create_access_token, get_password_hash
-from app.models.base_models import AcademicYear, Branch, Class, CorrectionRequestStatusEnum, DataAuditActionEnum, NotificationOutbox, ProfileCorrectionRequest, Student, StudentActivationRequest, StudentStatusEnum, Subject, TeacherClassAssignment, User
-from app.routers.auth import CurrentUser, require_role
+from app.models.base_models import AcademicYear, AuditLog, AuditOperationEnum, Branch, Class, CorrectionRequestStatusEnum, DataAuditActionEnum, NotificationOutbox, ProfileCorrectionRequest, Student, StudentActivationRequest, StudentStatusEnum, Subject, TeacherClassAssignment, User
+from app.routers.auth import CurrentUser, invalidate_current_user_cache, require_role
 from app.services.audit_service import log_data_change, model_snapshot
 from app.services import student_activation_service
 from app.services.notification_service import process_pending_notifications, process_pending_notifications_once
@@ -748,6 +749,52 @@ class AdminActivationInviteResponse(BaseModel):
     qr_payload: str
 
 
+class BulkPortalInviteRequest(BaseModel):
+    target: str = "all_pending"
+    mode: str = "preview"
+    student_ids: list[int] = []
+    class_name: Optional[str] = None
+    section: Optional[str] = None
+    account_types: list[str] = ["student", "parent"]
+
+    @field_validator("target")
+    @classmethod
+    def validate_target(cls, value: str) -> str:
+        if value not in {"selected_students", "class", "section", "all_pending", "expired"}:
+            raise ValueError("Invalid invite target")
+        return value
+
+    @field_validator("mode")
+    @classmethod
+    def validate_mode(cls, value: str) -> str:
+        if value not in {"preview", "send"}:
+            raise ValueError("Mode must be preview or send")
+        return value
+
+    @field_validator("account_types")
+    @classmethod
+    def validate_account_types(cls, value: list[str]) -> list[str]:
+        invalid = [item for item in value if item not in {"student", "parent"}]
+        if invalid:
+            raise ValueError("Account types must be student or parent")
+        return value or ["student", "parent"]
+
+
+class BulkPortalInviteResponse(BaseModel):
+    total_students: int
+    invitations_to_send_count: int
+    already_linked_count: int
+    skipped_no_email: int
+    skippedNoEmail: int
+    sent: int = 0
+    failed: int = 0
+    errors: list[str] = []
+
+
+class UnlinkParentRequest(BaseModel):
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # New endpoints
 # ─────────────────────────────────────────────────────────────────────────────
@@ -872,6 +919,47 @@ def generate_portal_accounts_for_student(
 
 
 @router.post(
+    "/students/{student_id}/unlink-parent",
+    summary="Unlink a parent portal account from a student",
+)
+def unlink_parent_from_student(
+    student_id: int,
+    data: UnlinkParentRequest | None = None,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    student = db.query(Student).filter_by(id=student_id).with_for_update().first()
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+    if student.parent_user_id is None:
+        raise HTTPException(status_code=409, detail="No parent account is linked for this student.")
+
+    old_parent_user_id = student.parent_user_id
+    student.parent_user_id = None
+    invalidate_current_user_cache(old_parent_user_id)
+    db.add(AuditLog(
+        operation=AuditOperationEnum.student_activation_failed,
+        performed_by=current_user.id,
+        affected_count=1,
+        result="success",
+        error_detail="parent account unlinked by admin",
+        payload=json.dumps({
+            "action": "unlink_parent",
+            "student_id": student.id,
+            "student_code": student.student_id,
+            "old_parent_user_id": old_parent_user_id,
+            "reason": (data.reason.strip() if data and data.reason else None),
+        }),
+    ))
+    db.commit()
+    return {
+        "message": "Parent account unlinked successfully",
+        "student_id": student.id,
+        "old_parent_user_id": old_parent_user_id,
+    }
+
+
+@router.post(
     "/portal/resend-activation/{student_id}",
     summary="Send an activation OTP to a student or parent contact",
 )
@@ -898,6 +986,83 @@ def resend_activation_for_student(
     )
     background_tasks.add_task(process_pending_notifications_once)
     return result
+
+
+@router.post(
+    "/portal/invite-bulk",
+    response_model=BulkPortalInviteResponse,
+    summary="Preview or send portal activation invites in bulk",
+)
+def bulk_invite_portal_accounts(
+    data: BulkPortalInviteRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    query = db.query(Student).filter(Student.status == StudentStatusEnum.Active)
+    if data.target == "selected_students":
+        query = query.filter(Student.id.in_(data.student_ids or []))
+    elif data.target in {"class", "section"}:
+        if not data.class_name:
+            raise HTTPException(status_code=422, detail="Class is required for this invite target")
+        query = query.join(Class, Class.id == Student.class_id).filter(Class.name == data.class_name)
+        if data.target == "section":
+            if not data.section:
+                raise HTTPException(status_code=422, detail="Section is required for this invite target")
+            query = query.filter(Class.division == data.section)
+    elif data.target == "expired":
+        expired_student_ids = [
+            row.student_id
+            for row in db.query(StudentActivationRequest)
+            .filter(StudentActivationRequest.status.in_(["locked", "failed"]))
+            .all()
+        ]
+        query = query.filter(Student.id.in_(expired_student_ids or []))
+
+    students = query.order_by(Student.name_en).all()
+    already_linked_count = 0
+    skipped_no_email = 0
+    candidates: list[tuple[Student, str]] = []
+    for student in students:
+        for account_type in data.account_types:
+            has_account = student.student_user_id is not None if account_type == "student" else student.parent_user_id is not None
+            email = student.student_email if account_type == "student" else student.guardian_email
+            if has_account:
+                already_linked_count += 1
+                continue
+            if not email:
+                skipped_no_email += 1
+                continue
+            candidates.append((student, account_type))
+
+    sent = 0
+    failed = 0
+    errors: list[str] = []
+    if data.mode == "send":
+        for student, account_type in candidates:
+            try:
+                student_activation_service.create_activation_invite(
+                    db,
+                    student,
+                    account_type,
+                    current_user.id,
+                )
+                sent += 1
+            except HTTPException as exc:
+                failed += 1
+                errors.append(f"{student.student_id} {account_type}: {exc.detail}")
+        background_tasks.add_task(process_pending_notifications_once)
+
+    return BulkPortalInviteResponse(
+        total_students=len(students),
+        invitations_to_send_count=len(candidates),
+        already_linked_count=already_linked_count,
+        skipped_no_email=skipped_no_email,
+        skippedNoEmail=skipped_no_email,
+        sent=sent,
+        failed=failed,
+        errors=errors,
+    )
 
 
 @router.post(

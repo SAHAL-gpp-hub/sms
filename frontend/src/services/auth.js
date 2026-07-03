@@ -9,7 +9,7 @@ let _memExpiry = null;
 
 export const getTokenExpiry = () => {
   try {
-    const raw = localStorage.getItem(EXPIRY_KEY);
+    const raw = sessionStorage.getItem(EXPIRY_KEY);
     return raw ? Number(raw) : _memExpiry;
   } catch {
     return _memExpiry;
@@ -19,8 +19,8 @@ export const getTokenExpiry = () => {
 export const setToken = (t, expiresInMinutes = DEFAULT_SESSION_MINUTES) => {
   const expiry = Date.now() + expiresInMinutes * 60 * 1000;
   try {
-    localStorage.setItem(TOKEN_KEY, t);
-    localStorage.setItem(EXPIRY_KEY, String(expiry));
+    sessionStorage.setItem(TOKEN_KEY, t);
+    sessionStorage.setItem(EXPIRY_KEY, String(expiry));
   } catch {
     _memToken = t;
     _memExpiry = expiry;
@@ -40,7 +40,7 @@ export const normalizeAuthUser = (data) => ({
 
 export const getAuthUser = () => {
   try {
-    const raw = localStorage.getItem(USER_KEY);
+    const raw = sessionStorage.getItem(USER_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return _memUser;
@@ -56,7 +56,7 @@ export const getToken = () => {
     return null;
   }
   try {
-    return localStorage.getItem(TOKEN_KEY) || _memToken;
+    return sessionStorage.getItem(TOKEN_KEY) || _memToken;
   } catch {
     return _memToken;
   }
@@ -65,15 +65,15 @@ export const getToken = () => {
 export const setAuthUser = (user) => {
   _memUser = user || null;
   try {
-    localStorage.setItem(USER_KEY, JSON.stringify(user || null));
+    sessionStorage.setItem(USER_KEY, JSON.stringify(user || null));
   } catch { /* */ }
 };
 
 export const clearToken = () => {
   try {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
-    localStorage.removeItem(EXPIRY_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(USER_KEY);
+    sessionStorage.removeItem(EXPIRY_KEY);
   } catch { /* */ }
   _memToken = null;
   _memUser = null;

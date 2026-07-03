@@ -4,6 +4,7 @@ import Sidebar from './Sidebar'
 import AcademicYearContextBar from './AcademicYearContextBar'
 import AcademicYearProvider from './AcademicYearProvider'
 import { useAcademicYear } from '../contexts/academicYearContext'
+import { SCHOOL_SHORT_NAME } from '../config'
 
 function YearScopedContent({ pathname }) {
   const { selectedYearId, refreshKey } = useAcademicYear()
@@ -69,7 +70,7 @@ export default function Layout() {
               </svg>
             </div>
             <div className="mobile-brand-copy">
-              <span>Iqra School SMS</span>
+              <span>{SCHOOL_SHORT_NAME}</span>
               <small>Academic operations</small>
             </div>
           </div>

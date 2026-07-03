@@ -551,7 +551,7 @@ class Attendance(Base):
     class_id   = Column(Integer, ForeignKey("classes.id"), nullable=True, index=True)  # legacy mirror
     date       = Column(Date, nullable=False)
     status     = Column(
-        Enum(AttendanceStatusEnum, values_callable=lambda x: [e.value for e in x]),
+        Enum(AttendanceStatusEnum, native_enum=False, values_callable=lambda x: [e.value for e in x]),
         nullable=False,
     )
 

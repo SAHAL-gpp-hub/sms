@@ -4,6 +4,7 @@ import logo from '../assets/logo.svg'
 import classroomBg from '../assets/classroom_green_bg.png'
 import { authAPI, extractError } from '../services/api'
 import { normalizeAuthUser, setAuthUser, setToken } from '../services/auth'
+import { SCHOOL_NAME } from '../config'
 
 // ── SVG Icons ──────────────────────────────────────────────────────────────────
 const EmailSVG = () => (
@@ -463,9 +464,9 @@ export default function Login() {
           <DotsGrid />
           <div className="lr-left-content">
             <div className="lr-brand">
-              <img src={logo} alt="Iqra School" className="lr-logo" />
+              <img src={logo} alt={`${SCHOOL_NAME} Logo`} className="lr-logo" />
               <div className="lr-brand-text">
-                <span className="lr-brand-name">Iqra English<br />Medium School</span>
+                <span className="lr-brand-name">{SCHOOL_NAME}</span>
                 <span className="lr-brand-loc">Chadotar</span>
                 <span className="lr-brand-trust">Kohetoor Education &amp; Charitable Trust</span>
               </div>
@@ -611,9 +612,7 @@ export default function Login() {
                       </div>
                     </div>
                   </div>
-                  <div className="lr-forgot-password">
-                    <Link to="/forgot-password">Forgot password?</Link>
-                  </div>
+                  {/* Forgot password button removed per user request */}
                 </>
               ) : (
                 <div className="lr-fields">
@@ -648,6 +647,11 @@ export default function Login() {
               <Link to="/register" className="lr-sec-link-amber"><SetupSVG />First time setup</Link>
             </div>
             <div className="lr-badge"><ShieldSVG />Secured by 256-bit SSL encryption</div>
+            <div style={{ textAlign: 'center', marginTop: '0.75rem' }}>
+              <Link to="/privacy" style={{ fontSize: '0.75rem', color: 'var(--text-secondary, #64748b)', textDecoration: 'none' }}>
+                Privacy Policy
+              </Link>
+            </div>
           </div>
         </main>
 
