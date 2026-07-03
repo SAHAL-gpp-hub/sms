@@ -1480,7 +1480,7 @@ function PortalLinkingTab() {
                 </button>
               </div>
               <div style={{ fontSize: '11.5px', color: 'var(--text-tertiary)', marginTop: '6px', lineHeight: 1.5 }}>
-                Preview counts before queueing secure invite links for student and parent portal activation.
+                Preview counts before queueing secure invite links for student and parent portal activation. Parent invites reuse an existing parent login when the guardian email already has one, then link this child to it.
               </div>
             </div>
 
@@ -1591,6 +1591,11 @@ function PortalLinkingTab() {
                           <td style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
                             Student email: <strong>{s.has_student_email ? 'Yes' : 'No'}</strong><br />
                             Guardian email: <strong>{s.has_guardian_email ? 'Yes' : 'No'}</strong>
+                            {!s.has_parent_account && s.has_guardian_email && (
+                              <div style={{ color: 'var(--text-tertiary)', marginTop: '2px' }}>
+                                If this guardian email already has a parent login, the invite links this child to that same account.
+                              </div>
+                            )}
                             {(s.student_activation_status || s.parent_activation_status) && (
                               <div style={{ color: 'var(--brand-600)', marginTop: '2px' }}>
                                 {s.student_activation_status || 'not sent'} / {s.parent_activation_status || 'not sent'}
@@ -1616,6 +1621,7 @@ function PortalLinkingTab() {
                               <button
                                 onClick={() => handleGenerateAccount(s, 'parent')}
                                 disabled={generatingFor === `${s.id}-parent` || s.has_parent_account || !s.has_guardian_email}
+                                title={s.has_parent_account ? 'Parent account is already linked for this student' : 'Send a parent invite. Existing parent logins with this guardian email will be reused.'}
                                 style={{
                                   padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 700,
                                   color: s.has_parent_account || !s.has_guardian_email ? 'var(--gray-400)' : 'var(--warning-700)',

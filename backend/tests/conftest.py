@@ -5,10 +5,28 @@ test_rbac.py has its own module-scoped DB setup since it needs
 specific seed data. This conftest provides lightweight helpers
 used across multiple test files.
 """
-import pytest
-from fastapi.testclient import TestClient
+import os
 
-from app.main import app
+# ── Test-environment guards (must be set BEFORE app is imported so that
+#    Settings() picks them up at module-load time) ───────────────────────────
+#
+# REFRESH_COOKIE_SECURE=false: FastAPI TestClient speaks plain HTTP, so a
+#   Secure cookie set on /login is silently dropped and never sent back on
+#   subsequent requests (e.g. /refresh) — causing spurious 401s.  This is
+#   NOT a test workaround; production should keep this True.
+#
+# SECRET_KEY fallback: lets `pytest` run without the env-var wrapper when
+#   the developer has no .env present (CI injects the real secret).
+os.environ.setdefault("REFRESH_COOKIE_SECURE", "false")
+os.environ.setdefault(
+    "SECRET_KEY",
+    "test-only-secret-key-not-used-in-production-replace-in-ci",
+)
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.main import app  # noqa: E402
 
 
 @pytest.fixture(scope="session")

@@ -6,6 +6,7 @@ import logo from '../assets/logo.svg'
 import classroomBg from '../assets/classroom_green_bg.png'
 import { studentAuthAPI, extractError } from '../services/api'
 import { normalizeAuthUser, setAuthUser, setToken } from '../services/auth'
+import { SCHOOL_NAME } from '../config'
 
 const STORE_KEY = 'sms_activation_state'
 
@@ -538,9 +539,9 @@ export default function ActivateAccount() {
           <DotsGrid />
           <div className="act-left-content">
             <div className="act-brand">
-              <img src={logo} alt="Iqra School" className="act-logo" />
+              <img src={logo} alt={`${SCHOOL_NAME} Logo`} className="act-logo" />
               <div className="act-brand-text">
-                <span className="act-brand-name">Iqra English<br />Medium School</span>
+                <span className="act-brand-name">{SCHOOL_NAME}</span>
                 <span className="act-brand-loc">Chadotar</span>
                 <span className="act-brand-trust">Kohetoor Education &amp; Charitable Trust</span>
               </div>
@@ -659,7 +660,10 @@ export default function ActivateAccount() {
                             placeholder="Enter Student ID, GR Number or Mobile" required autoFocus />
                           <span className="act-field-icon"><IdSVG /></span>
                         </div>
-                        <div className="act-hint">Found on your admission receipt or fee receipt.</div>
+                        <div className="act-hint">
+                          Found on your admission receipt or fee receipt.
+                          {accountType === 'parent' ? ' If you have more than one child, activate each child with that child\'s own GR number, student ID, or invite link.' : ''}
+                        </div>
                       </div>
 
                       <div className="act-field">

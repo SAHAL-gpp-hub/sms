@@ -11,69 +11,84 @@ const api = axios.create({
 function createPdfLoadingWindow(title = 'Preparing PDF', { showElapsed = false } = {}) {
   const popup = window.open('', '_blank')
   if (!popup) return null
-  popup.document.write(`
-    <!doctype html>
-    <html>
-      <head>
-        <title>${title}</title>
-        <style>
-          body {
-            margin: 0;
-            min-height: 100vh;
-            display: grid;
-            place-items: center;
-            font-family: system-ui, sans-serif;
-            background: #f8fafc;
-            color: #0f172a;
-          }
-          .wrap {
-            text-align: center;
-            padding: 24px;
-          }
-          .spinner {
-            width: 40px;
-            height: 40px;
-            margin: 0 auto 16px;
-            border: 3px solid #cbd5e1;
-            border-top-color: #2563eb;
-            border-radius: 999px;
-            animation: spin 0.9s linear infinite;
-          }
-          .sub {
-            margin-top: 8px;
-            color: #64748b;
-            font-size: 14px;
-          }
-          @keyframes spin { to { transform: rotate(360deg); } }
-        </style>
-      </head>
-      <body>
-        <div class="wrap">
-          <div class="spinner"></div>
-          <div>${title}</div>
-          <div class="sub">${showElapsed
-            ? '<span id="elapsed">Elapsed: 0s</span> — generating your PDF, please keep this tab open.'
-            : 'This may take a few seconds for larger files.'}</div>
-        </div>
-      </body>
-    </html>
-  `)
-  popup.document.close()
+
+  // ── Build the document via the DOM API — never document.write ──────────────
+  // document.write bypasses the browser's HTML parser escaping and is a static
+  // analysis XSS surface even when current callers only pass safe constants.
+  // Using createElement keeps every value out of a parser context entirely.
+  const doc = popup.document
+
+  doc.title = title
+
+  // <style>
+  const style = doc.createElement('style')
+  style.textContent = `
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      font-family: system-ui, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    .wrap { text-align: center; padding: 24px; }
+    .spinner {
+      width: 40px; height: 40px;
+      margin: 0 auto 16px;
+      border: 3px solid #cbd5e1;
+      border-top-color: #2563eb;
+      border-radius: 999px;
+      animation: spin 0.9s linear infinite;
+    }
+    .sub { margin-top: 8px; color: #64748b; font-size: 14px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  `
+  doc.head.appendChild(style)
+
+  // <body> layout
+  const wrap = doc.createElement('div')
+  wrap.className = 'wrap'
+
+  const spinner = doc.createElement('div')
+  spinner.className = 'spinner'
+  wrap.appendChild(spinner)
+
+  const heading = doc.createElement('div')
+  heading.textContent = title          // textContent — never innerHTML
+  wrap.appendChild(heading)
+
+  const sub = doc.createElement('div')
+  sub.className = 'sub'
+
+  let elapsedEl = null
+  if (showElapsed) {
+    elapsedEl = doc.createElement('span')
+    elapsedEl.id = 'elapsed'
+    elapsedEl.textContent = 'Elapsed: 0s'
+    sub.appendChild(elapsedEl)
+
+    const suffix = doc.createTextNode(' — generating your PDF, please keep this tab open.')
+    sub.appendChild(suffix)
+  } else {
+    sub.textContent = 'This may take a few seconds for larger files.'
+  }
+  wrap.appendChild(sub)
+  doc.body.appendChild(wrap)
 
   // For long-running jobs (class marksheets), update the elapsed timer every
   // second so the user can see the process is still alive instead of staring
   // at a frozen spinner for up to 2 minutes.
   let elapsedTimer = null
-  if (showElapsed) {
+  if (showElapsed && elapsedEl) {
     const start = Date.now()
-    const el = popup.document.getElementById('elapsed')
     elapsedTimer = popup.setInterval(() => {
-      if (!el || popup.closed) {
+      if (!elapsedEl || popup.closed) {
         popup.clearInterval(elapsedTimer)
         return
       }
       const secs = Math.floor((Date.now() - start) / 1000)
-      el.textContent = `Elapsed: ${secs}s`
+      elapsedEl.textContent = `Elapsed: ${secs}s`
     }, 1000)
   }
 
@@ -617,6 +632,8 @@ export const adminAPI = {
     api.post(`/admin/portal/resend-activation/${studentId}`, { account_type: accountType }),
   createActivationInvite: (studentId, accountType) =>
     api.post(`/admin/portal/invite/${studentId}`, { account_type: accountType }),
+  unlinkParent: (studentId, reason) =>
+    api.post(`/admin/students/${studentId}/unlink-parent`, { reason }),
   bulkInvitePortal: (data) =>
     api.post('/admin/portal/invite-bulk', data),
 

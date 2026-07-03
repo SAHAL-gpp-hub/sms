@@ -25,7 +25,7 @@ from app.models.base_models import (
     StudentStatusEnum,
     User,
 )
-from app.routers.auth import Token, build_current_user
+from app.routers.auth import Token, build_current_user, invalidate_current_user_cache
 from app.services.notification_service import notification_service
 
 GENERIC_START_MESSAGE = (
@@ -93,6 +93,26 @@ def _audit(
     )
 
 
+def _audit_activation_failed(
+    db: Session,
+    activation: StudentActivationRequest | None,
+    error_detail: str,
+    payload: dict | None = None,
+) -> None:
+    _audit(
+        db,
+        AuditOperationEnum.student_activation_failed,
+        activation.student_id if activation else None,
+        result="failed",
+        error_detail=error_detail,
+        payload={
+            "activation_id": activation.activation_id if activation else None,
+            "account_type": activation.account_type if activation else None,
+            **(payload or {}),
+        },
+    )
+
+
 def _find_student(db: Session, identifier: str, email: str, account_type: str) -> Student | None:
     normalized_identifier = identifier.strip()
     digits = "".join(ch for ch in normalized_identifier if ch.isdigit())
@@ -118,6 +138,31 @@ def _find_student(db: Session, identifier: str, email: str, account_type: str) -
     else:
         query = query.filter(func.lower(Student.guardian_email) == normalized_email)
     return query.first()
+
+
+def _find_student_by_identifier(db: Session, identifier: str) -> Student | None:
+    normalized_identifier = identifier.strip()
+    digits = "".join(ch for ch in normalized_identifier if ch.isdigit())
+    phone_candidate = digits[-10:] if len(digits) >= 10 else digits
+    identifier_candidates = {
+        normalized_identifier,
+        normalized_identifier.upper(),
+        normalized_identifier.lower(),
+    }
+    return (
+        db.query(Student)
+        .filter(
+            Student.status == StudentStatusEnum.Active,
+            or_(
+                Student.student_id.in_(identifier_candidates),
+                Student.gr_number.in_(identifier_candidates),
+                Student.contact == phone_candidate,
+                Student.student_phone == phone_candidate,
+                Student.guardian_phone == phone_candidate,
+            ),
+        )
+        .first()
+    )
 
 
 def _activation_allowed(student: Student, account_type: str) -> bool:
@@ -179,7 +224,35 @@ def start_activation(
     now = _utcnow()
     generic_activation_id = str(uuid.uuid4())
     student = _find_student(db, identifier, email, account_type)
-    if not student or not _activation_allowed(student, account_type):
+    if not student:
+        identifier_student = _find_student_by_identifier(db, identifier)
+        if identifier_student:
+            _audit(
+                db,
+                AuditOperationEnum.student_activation_failed,
+                identifier_student.id,
+                result="failed",
+                error_detail=f"{account_type} activation email did not match student record",
+                payload={"account_type": account_type, "identifier": identifier},
+            )
+            db.commit()
+        return {
+            "message": GENERIC_START_MESSAGE,
+            "activation_id": generic_activation_id,
+            "expires_at": now + timedelta(minutes=settings.ACTIVATION_REQUEST_EXPIRE_MINUTES),
+            "resend_available_at": now + timedelta(seconds=settings.ACTIVATION_RESEND_COOLDOWN_SECONDS),
+        }
+    if not _activation_allowed(student, account_type):
+        if student:
+            _audit(
+                db,
+                AuditOperationEnum.student_activation_failed,
+                student.id,
+                result="failed",
+                error_detail=f"{account_type} account already activated or linked",
+                payload={"account_type": account_type, "identifier": identifier},
+            )
+            db.commit()
         return {
             "message": GENERIC_START_MESSAGE,
             "activation_id": generic_activation_id,
@@ -474,6 +547,13 @@ def complete_registration(db: Session, activation_token: str, password: str) -> 
         .first()
     )
     if not activation or activation.status != "verified" or _as_utc(activation.expires_at) <= now:
+        _audit_activation_failed(
+            db,
+            activation,
+            "activation is not ready or has expired",
+            {"activation_id": activation_id, "account_type": account_type},
+        )
+        db.commit()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Activation is not ready or has expired.")
 
     student = (
@@ -483,14 +563,25 @@ def complete_registration(db: Session, activation_token: str, password: str) -> 
         .first()
     )
     if not student:
+        _audit_activation_failed(db, activation, "student record not found")
+        db.commit()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student record not found.")
 
     try:
         if account_type == "student":
             if student.student_user_id is not None:
+                _audit_activation_failed(db, activation, "student account is already activated")
+                db.commit()
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Student account is already activated.")
             existing = db.query(User).filter_by(email=activation.destination).first()
             if existing:
+                _audit_activation_failed(
+                    db,
+                    activation,
+                    "student email is already in use",
+                    {"existing_user_id": existing.id, "existing_role": existing.role},
+                )
+                db.commit()
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This email is already in use.")
             user = User(
                 name=student.name_en,
@@ -502,11 +593,26 @@ def complete_registration(db: Session, activation_token: str, password: str) -> 
             db.add(user)
             db.flush()
             student.student_user_id = user.id
+            invalidate_current_user_cache(user.id)
         else:
             if student.parent_user_id is not None:
+                _audit_activation_failed(
+                    db,
+                    activation,
+                    "parent account is already linked for this student",
+                    {"existing_parent_user_id": student.parent_user_id},
+                )
+                db.commit()
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Parent account is already linked for this student.")
             user = db.query(User).filter_by(email=activation.destination).first()
             if user and user.role != "parent":
+                _audit_activation_failed(
+                    db,
+                    activation,
+                    "email is already used by another portal role",
+                    {"existing_user_id": user.id, "existing_role": user.role},
+                )
+                db.commit()
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This email is already used by another portal role.")
             if user is None:
                 user = User(
@@ -519,6 +625,7 @@ def complete_registration(db: Session, activation_token: str, password: str) -> 
                 db.add(user)
                 db.flush()
             student.parent_user_id = user.id
+            invalidate_current_user_cache(user.id)
 
         activation.status = "completed"
         activation.completed_at = now

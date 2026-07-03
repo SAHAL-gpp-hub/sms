@@ -1761,7 +1761,7 @@ export default function MarksEntry() {
       }
     })
     setSaved(false)
-  }, [canEditSubject, isClosedYear])
+  }, [canEditSubject, isClosedYear, editMode])
 
   const validateMarks = () => {
     if (!gridData) return true

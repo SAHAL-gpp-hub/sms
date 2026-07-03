@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { usePortalContext } from '../../layouts/portalContext'
 import { portalAPI } from '../../services/api'
+import { SCHOOL_NAME } from '../../config'
 
 const fmt = (n) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0 }).format(Number(n) || 0)
@@ -184,7 +185,7 @@ export default function PortalDashboard() {
               Hello, {firstName}!
             </div>
             <div style={{ fontSize: '12px', opacity: 0.75, marginTop: '4px', fontWeight: 600 }}>
-              {profile ? `${profile.class_label || 'Class not assigned'} · Roll ${profile.roll_number || '—'} · ${profile.academic_year_label || 'Current year'} · ${profile.student_id || ''}` : 'Iqra English Medium School'}
+              {profile ? `${profile.class_label || 'Class not assigned'} · Roll ${profile.roll_number || '—'} · ${profile.academic_year_label || 'Current year'} · ${profile.student_id || ''}` : SCHOOL_NAME}
             </div>
           </div>
         </div>

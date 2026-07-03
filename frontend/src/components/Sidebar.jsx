@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import { authAPI, yearendAPI } from '../services/api'
 import { clearToken, getAuthUser, getRole } from '../services/auth'
 import logoUrl from '../assets/logo.svg'
+import { SCHOOL_NAME } from '../config'
 
 const Icon = ({ children }) => (
   <svg width="17" height="17" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -182,7 +183,7 @@ export default function Sidebar({ open, onClose }) {
             >
               <img
                 src={logoUrl}
-                alt="Iqra School Logo"
+                alt={`${SCHOOL_NAME} Logo`}
                 style={{
                   width: 44,
                   height: 44,
@@ -204,7 +205,7 @@ export default function Sidebar({ open, onClose }) {
                   lineHeight: 1.25,
                   wordBreak: 'break-word',
                 }}>
-                  Iqra English Medium School
+                  {SCHOOL_NAME}
                 </span>
                 <span style={{
                   fontSize: 11,

@@ -27,10 +27,11 @@ export default defineConfig({
     build: {
         rollupOptions: {
             output: {
-                manualChunks: {
-                    vendor: ['react', 'react-dom', 'react-router-dom'],
-                    axios: ['axios'],
-                    charts: ['recharts'],
+                manualChunks(id) {
+                    if (id.includes('react')) return 'vendor'
+                    if (id.includes('axios')) return 'axios'
+                    if (id.includes('recharts')) return 'charts'
+                    if (id.includes('node_modules')) return 'vendor'
                 },
             },
         },

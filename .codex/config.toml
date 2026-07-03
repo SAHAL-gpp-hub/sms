@@ -28,3 +28,6 @@ approval_mode = "approve"
 
 [mcp_servers.code-review-graph.tools.list_communities_tool]
 approval_mode = "approve"
+
+[mcp_servers.code-review-graph.tools.cross_repo_search_tool]
+approval_mode = "approve"

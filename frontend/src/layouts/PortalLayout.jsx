@@ -12,6 +12,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { getAuthUser, clearToken } from '../services/auth'
 import { portalAPI } from '../services/api'
 import { PortalContext } from './portalContext'
+import { SCHOOL_NAME } from '../config'
 
 // ── Nav items ──────────────────────────────────────────────────────────────────
 const NAV_ITEMS = [
@@ -236,7 +237,7 @@ export default function PortalLayout() {
       ? childrenLoading
         ? 'Loading linked students…'
         : `${children.length} student${children.length !== 1 ? 's' : ''} linked`
-      : 'Iqra English Medium School'
+      : SCHOOL_NAME
 
   // Context value passed to all portal pages
   const ctxValue = {
@@ -506,7 +507,7 @@ export default function PortalLayout() {
                 </div>
                 <div style={{ minWidth: 0 }}>
                   <div className="portal-sidebar-title">Student & Parent Portal</div>
-                  <div className="portal-sidebar-sub">Iqra English Medium School</div>
+                  <div className="portal-sidebar-sub">{SCHOOL_NAME}</div>
                 </div>
               </div>
             </div>

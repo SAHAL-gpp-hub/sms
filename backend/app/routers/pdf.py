@@ -2,14 +2,14 @@
 
 import logging
 from datetime import timedelta
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy.orm import Session
 from typing import Optional
 from app.core.database import SessionLocal, get_db
 from app.core.security import create_access_token, decode_access_token
 from app.models.base_models import Enrollment, FeePayment, StudentFee
-from app.routers.auth import CurrentUser, ensure_class_access, ensure_student_access, require_role
+from app.routers.auth import CurrentUser, ensure_class_access, ensure_student_access, require_role, limiter
 from app.pdf import job_store
 from app.pdf.marksheet_pdf import render_marksheet_pdf
 from app.pdf.report_pdf import (
@@ -175,7 +175,9 @@ def fee_receipt_token(
 # ── PDF download endpoints ─────────────────────────────────────────────────────
 
 @router.get("/marksheet/student/{student_id}")
+@limiter.limit("20/minute")
 def generate_student_marksheet(
+    request: Request,
     student_id: int,
     exam_id: int = Query(...),
     class_id: int = Query(...),
@@ -199,7 +201,9 @@ def generate_student_marksheet(
 
 
 @router.get("/marksheet/class/{class_id}")
+@limiter.limit("5/minute")  # Heaviest endpoint — spawns a background render job
 def generate_class_marksheet(
+    request: Request,
     class_id: int,
     exam_id: int = Query(...),
     token: str | None = Query(None),
@@ -258,7 +262,15 @@ def generate_class_marksheet(
 
 
 @router.get("/marksheet/class/{class_id}/status/{job_id}")
-def class_marksheet_status(class_id: int, job_id: str):
+@limiter.limit("60/minute")  # Cheap polling — just reads an in-memory dict
+def class_marksheet_status(
+    request: Request,
+    class_id: int,
+    job_id: str,
+    current_user: CurrentUser = Depends(require_role("admin", "teacher")),
+):
+    if current_user.role == "teacher":
+        ensure_class_access(current_user, class_id)
     """Poll a class marksheet job. Returns pending JSON, the PDF, or an error.
 
     Pending response includes retry_after_ms so the frontend can implement
@@ -307,7 +319,9 @@ def class_marksheet_status(class_id: int, job_id: str):
 # ── Report endpoints ───────────────────────────────────────────────────────────
 
 @router.get("/report/defaulters")
+@limiter.limit("10/minute")
 def defaulter_report(
+    request: Request,
     academic_year_id: Optional[int] = Query(None),
     class_id: Optional[int] = Query(None),
     token: str | None = Query(None),
@@ -322,7 +336,9 @@ def defaulter_report(
 
 
 @router.get("/report/attendance")
+@limiter.limit("10/minute")
 def attendance_report(
+    request: Request,
     class_id: int = Query(...),
     year: int = Query(...),
     month: int = Query(...),
@@ -335,7 +351,9 @@ def attendance_report(
 
 
 @router.get("/report/results")
+@limiter.limit("10/minute")
 def result_report(
+    request: Request,
     exam_id: int = Query(...),
     class_id: int = Query(...),
     token: str | None = Query(None),
@@ -349,7 +367,9 @@ def result_report(
 
 
 @router.get("/receipt/{payment_id}")
+@limiter.limit("20/minute")
 def fee_receipt_pdf(
+    request: Request,
     payment_id: int,
     token: str | None = Query(None),
     db: Session = Depends(get_db),
