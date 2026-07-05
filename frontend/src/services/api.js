@@ -677,14 +677,20 @@ export const paymentAPI = {
 // ── Notifications ────────────────────────────────────────────────────────────
 export const notificationAPI = {
   list: (params = {}) => api.get('/notifications', { params }),
-  previewFeeReminders: (academicYearId) =>
+  previewFeeReminders: (academicYearId, classId) =>
     api.post('/notifications/preview/fee-reminders', null, {
-      params: academicYearId ? { academic_year_id: academicYearId } : {},
+      params: {
+        ...(academicYearId ? { academic_year_id: academicYearId } : {}),
+        ...(classId ? { class_id: classId } : {}),
+      },
     }),
   previewLowAttendance: (data = {}) => api.post('/notifications/preview/low-attendance', data),
-  triggerFeeReminders: (academicYearId) =>
+  triggerFeeReminders: (academicYearId, classId) =>
     api.post('/notifications/trigger/fee-reminders', null, {
-      params: academicYearId ? { academic_year_id: academicYearId } : {},
+      params: {
+        ...(academicYearId ? { academic_year_id: academicYearId } : {}),
+        ...(classId ? { class_id: classId } : {}),
+      },
     }),
   triggerLowAttendance: (data = {}) => api.post('/notifications/trigger/low-attendance', data),
   sendTest: (data) => api.post('/notifications/test', data),

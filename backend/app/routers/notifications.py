@@ -51,6 +51,7 @@ def list_notifications(
     notification_type: Optional[str] = Query(None),
     status: Optional[str] = Query(None),
     channel: Optional[str] = Query(None),
+    offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
     _: CurrentUser = Depends(require_role("admin")),
@@ -58,16 +59,19 @@ def list_notifications(
     query = db.query(NotificationLog)
     if notification_type:
         query = query.filter(NotificationLog.notification_type == notification_type)
-    if status:
+    if status == "queued":
+        query = query.filter(NotificationLog.status.in_(["queued", "pending", "retry", "sending"]))
+    elif status:
         query = query.filter(NotificationLog.status == status)
     if channel:
         query = query.filter(NotificationLog.channel == channel)
-    return query.order_by(NotificationLog.created_at.desc(), NotificationLog.id.desc()).limit(limit).all()
+    return query.order_by(NotificationLog.created_at.desc(), NotificationLog.id.desc()).offset(offset).limit(limit).all()
 
 
 @router.post("/preview/fee-reminders", response_model=NotificationPreviewOut)
 def preview_fee_reminders(
     academic_year_id: Optional[int] = Query(None),
+    class_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
     _: CurrentUser = Depends(require_role("admin")),
 ):
@@ -99,8 +103,10 @@ def preview_fee_reminders(
         db.query(Student, balances.c.total_due, balances.c.total_paid)
         .join(balances, balances.c.student_id == Student.id)
         .filter(Student.status == StudentStatusEnum.Active)
-        .all()
     )
+    if class_id is not None:
+        rows = rows.filter(Student.class_id == class_id)
+    rows = rows.all()
     recipients = []
     excluded = []
     for student, total_due, total_paid in rows:
@@ -123,8 +129,8 @@ def preview_fee_reminders(
     provider_ready, provider_warning = _provider_state()
     return {
         "notification_type": "fee_due",
-        "recipients": recipients[:100],
-        "excluded": excluded[:100],
+        "recipients": recipients,
+        "excluded": excluded,
         "recipient_count": len(recipients),
         "excluded_count": len(excluded),
         "provider_ready": provider_ready,
@@ -153,7 +159,10 @@ def preview_low_attendance_alerts(
     recipients = []
     excluded = []
 
-    classes = db.query(Class).all()
+    classes_query = db.query(Class)
+    if body.class_id is not None:
+        classes_query = classes_query.filter(Class.id == body.class_id)
+    classes = classes_query.all()
     working_days_by_year = {
         academic_year_id: count_working_days_for_month(db, academic_year_id, year, month)
         for academic_year_id in {cls.academic_year_id for cls in classes}
@@ -165,8 +174,10 @@ def preview_low_attendance_alerts(
     active_students = (
         db.query(Student)
         .filter(Student.status == StudentStatusEnum.Active)
-        .all()
     )
+    if body.class_id is not None:
+        active_students = active_students.filter(Student.class_id == body.class_id)
+    active_students = active_students.all()
     present_records = (
         db.query(
             Attendance.student_id,
@@ -209,8 +220,8 @@ def preview_low_attendance_alerts(
     provider_ready, provider_warning = _provider_state()
     return {
         "notification_type": "low_attendance",
-        "recipients": recipients[:100],
-        "excluded": excluded[:100],
+        "recipients": recipients,
+        "excluded": excluded,
         "recipient_count": len(recipients),
         "excluded_count": len(excluded),
         "provider_ready": provider_ready,
@@ -222,10 +233,11 @@ def preview_low_attendance_alerts(
 @router.post("/trigger/fee-reminders")
 def trigger_fee_reminders(
     academic_year_id: Optional[int] = Query(None),
+    class_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
     _: CurrentUser = Depends(require_role("admin")),
 ):
-    queued = enqueue_fee_due_reminders(db, academic_year_id=academic_year_id)
+    queued = enqueue_fee_due_reminders(db, academic_year_id=academic_year_id, class_id=class_id)
     return {"queued": queued}
 
 
@@ -235,7 +247,7 @@ def trigger_low_attendance_alerts(
     db: Session = Depends(get_db),
     _: CurrentUser = Depends(require_role("admin")),
 ):
-    queued = enqueue_low_attendance_alerts(db, year=body.year, month=body.month)
+    queued = enqueue_low_attendance_alerts(db, year=body.year, month=body.month, class_id=body.class_id)
     return {"queued": queued}
 
 

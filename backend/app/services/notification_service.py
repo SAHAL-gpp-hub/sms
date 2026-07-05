@@ -598,7 +598,7 @@ def enqueue_payment_confirmation(
     )
 
 
-def enqueue_fee_due_reminders(db: Session, academic_year_id: int | None = None) -> int:
+def enqueue_fee_due_reminders(db: Session, academic_year_id: int | None = None, class_id: int | None = None) -> int:
     if not settings.AUTO_SEND_FEE_REMINDERS:
         return 0
 
@@ -632,6 +632,8 @@ def enqueue_fee_due_reminders(db: Session, academic_year_id: int | None = None) 
         .join(balances_by_student, balances_by_student.c.student_id == Student.id)
         .filter(Student.status == StudentStatusEnum.Active)
     )
+    if class_id is not None:
+        query = query.filter(Student.class_id == class_id)
 
     queued = 0
     week_key = date.today().strftime("%G-W%V")
@@ -665,7 +667,7 @@ def enqueue_fee_due_reminders(db: Session, academic_year_id: int | None = None) 
     return queued
 
 
-def enqueue_low_attendance_alerts(db: Session, year: int | None = None, month: int | None = None) -> int:
+def enqueue_low_attendance_alerts(db: Session, year: int | None = None, month: int | None = None, class_id: int | None = None) -> int:
     if not settings.AUTO_SEND_LOW_ATTENDANCE_ALERTS:
         return 0
 
@@ -680,7 +682,10 @@ def enqueue_low_attendance_alerts(db: Session, year: int | None = None, month: i
     end = date(year, month, days_in_month)
     queued = 0
 
-    classes = db.query(Class).all()
+    classes_query = db.query(Class)
+    if class_id is not None:
+        classes_query = classes_query.filter(Class.id == class_id)
+    classes = classes_query.all()
     for cls in classes:
         working_days = count_working_days_for_month(db, cls.academic_year_id, year, month)
         if working_days <= 0:

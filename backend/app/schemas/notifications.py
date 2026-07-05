@@ -85,6 +85,7 @@ class SendNotificationResponse(BaseModel):
 class TriggerLowAttendanceRequest(BaseModel):
     year: Optional[int] = None
     month: Optional[int] = None
+    class_id: Optional[int] = None
 
 
 class NotificationPreviewRecipient(BaseModel):

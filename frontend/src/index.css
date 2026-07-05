@@ -1514,7 +1514,31 @@ textarea {
 
 @media (max-width: 640px) {
     .premium-kpi-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+    }
+
+    .premium-kpi-card {
+        padding: 12px 14px;
+        gap: 6px;
+    }
+
+    .premium-kpi-icon-wrapper {
+        width: 34px;
+        height: 34px;
+    }
+
+    .premium-kpi-number {
+        font-size: 20px;
+    }
+
+    .premium-kpi-label {
+        font-size: 12px;
+    }
+
+    .premium-trend-badge {
+        font-size: 10px;
+        padding: 3px 6px;
     }
 }
 
@@ -1889,4 +1913,3 @@ textarea {
     border-radius: 9999px;
     box-shadow: 0 1px 2px rgba(239, 68, 68, 0.2);
 }
-

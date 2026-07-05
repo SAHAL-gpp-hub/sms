@@ -109,6 +109,15 @@ services:
         #   "could not connect to server: Connection refused"
         #   "Is the server running on host 'db' and accepting TCP/IP connections?"
         condition: service_healthy
+    healthcheck:
+      # Do not advertise the backend as ready until Uvicorn is listening.
+      # Python is already present in the image, so this avoids adding curl
+      # solely for container health checks.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
     restart: unless-stopped
 
   # ── React Frontend ─────────────────────────────────────────────────────
@@ -120,7 +129,10 @@ services:
     ports:
       - "80:80"
     depends_on:
-      - backend
+      backend:
+        # Starting the container is not enough: its entrypoint runs database
+        # migrations before Uvicorn opens port 8000.
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

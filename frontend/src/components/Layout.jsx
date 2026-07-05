@@ -7,7 +7,24 @@ import { useAcademicYear } from '../contexts/academicYearContext'
 import { SCHOOL_SHORT_NAME } from '../config'
 
 function YearScopedContent({ pathname }) {
-  const { selectedYearId, refreshKey } = useAcademicYear()
+  const { selectedYearId, refreshKey, loading } = useAcademicYear()
+
+  if (loading) {
+    return (
+      <main className="page-content app-content">
+        <div style={{
+          minHeight: '220px',
+          display: 'grid',
+          placeItems: 'center',
+          color: 'var(--text-secondary)',
+          fontWeight: 700,
+        }}>
+          Loading academic year…
+        </div>
+      </main>
+    )
+  }
+
   return (
     <main
       key={`${pathname}:${selectedYearId || 'no-year'}:${refreshKey}`}

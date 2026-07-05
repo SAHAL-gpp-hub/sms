@@ -1,238 +1,139 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { extractError, notificationAPI, setupAPI, studentAPI } from '../../services/api'
-import { EmptyState, Field, PageHeader, ResponsiveTable, SectionPanel, Skeleton } from '../../components/UI'
+import { EmptyState, PageHeader, Skeleton } from '../../components/UI'
 
-// ── Type / status meta ────────────────────────────────────────────────────────
 const typeLabel = {
-  payment_confirmed:   'Payment',
-  fee_due:             'Fee Due',
-  low_attendance:      'Low Attendance',
-  result_published:    'Result',
-  test:                'Test',
+  payment_confirmed: 'Payment',
+  fee_due: 'Fee Due',
+  low_attendance: 'Low Attendance',
+  result_published: 'Result',
+  test: 'Test',
   registration_invite: 'Reg. Invite',
-  custom_message:      'Custom',
+  custom_message: 'Custom',
 }
 
-const typeBadge = {
-  payment_confirmed:   'teal',
-  fee_due:             'amber',
-  low_attendance:      'violet',
-  result_published:    'blue',
-  test:                'slate',
-  registration_invite: 'blue',
-  custom_message:      'pink',
-}
+const typeOptions = [
+  ['payment_confirmed', 'Payment'],
+  ['fee_due', 'Fee due'],
+  ['low_attendance', 'Low attendance'],
+  ['result_published', 'Result'],
+  ['custom_message', 'Custom'],
+  ['registration_invite', 'Reg. invite'],
+  ['test', 'Test'],
+]
 
-const statusBadge = {
-  sent:    'success',
-  failed:  'danger',
-  queued:  'info',
-  pending: 'slate',
-  sending: 'info',
-  retry:   'warning',
-}
+const statusTabs = [
+  { value: '', label: 'All' },
+  { value: 'sent', label: 'Sent' },
+  { value: 'queued', label: 'Queued' },
+  { value: 'failed', label: 'Failed' },
+]
 
 const statusDot = {
-  sent:    '#1D9E75',
-  failed:  '#E24B4A',
-  queued:  '#378ADD',
-  pending: '#888780',
-  sending: '#378ADD',
-  retry:   '#BA7517',
+  sent: '#16a34a',
+  failed: '#dc2626',
+  queued: '#2563eb',
+  pending: '#64748b',
+  sending: '#2563eb',
+  retry: '#d97706',
 }
 
-// ── Design tokens ─────────────────────────────────────────────────────────────
-const tokens = {
-  radius: { sm: 8, md: 10, lg: 14, xl: 18 },
-  color: {
-    surface:  '#ffffff',
-    page:     '#f6f7f9',
-    border:   '#e8eaed',
-    borderMd: '#d1d5db',
-    text:     '#0f172a',
-    muted:    '#64748b',
-    subtle:   '#94a3b8',
-    // semantic
-    blue:   { bg: '#eff6ff', text: '#1d4ed8', border: '#bfdbfe' },
-    green:  { bg: '#f0fdf4', text: '#15803d', border: '#bbf7d0' },
-    amber:  { bg: '#fffbeb', text: '#b45309', border: '#fde68a' },
-    red:    { bg: '#fff1f2', text: '#b91c1c', border: '#fecdd3' },
-    violet: { bg: '#f5f3ff', text: '#6d28d9', border: '#ddd6fe' },
-    teal:   { bg: '#f0fdfa', text: '#0f766e', border: '#99f6e4' },
-    pink:   { bg: '#fdf2f8', text: '#be185d', border: '#fbcfe8' },
-    slate:  { bg: '#f8fafc', text: '#475569', border: '#e2e8f0' },
-  },
+const typeAccent = {
+  payment_confirmed: '#0f766e',
+  fee_due: '#d97706',
+  low_attendance: '#7c3aed',
+  result_published: '#2563eb',
+  test: '#64748b',
+  registration_invite: '#0891b2',
+  custom_message: '#db2777',
 }
 
-const badgePalette = {
-  teal:    tokens.color.teal,
-  amber:   tokens.color.amber,
-  violet:  tokens.color.violet,
-  blue:    tokens.color.blue,
-  pink:    tokens.color.pink,
-  slate:   tokens.color.slate,
-  success: tokens.color.green,
-  danger:  tokens.color.red,
-  warning: tokens.color.amber,
-  info:    tokens.color.blue,
-}
+const channelOptions = [
+  ['', 'All channels'],
+  ['whatsapp', 'WhatsApp'],
+  ['sms', 'SMS'],
+]
 
-// ── Shared UI primitives ──────────────────────────────────────────────────────
-function Badge({ tone = 'slate', dot, children }) {
-  const c = badgePalette[tone] || badgePalette.slate
+const MSG_LIMIT = 1000
+const PAGE_SIZE = 25
+
+const RECIPIENT_TYPES = [
+  { value: 'all_students', label: 'All students' },
+  { value: 'all_parents', label: 'All parents' },
+  { value: 'class', label: 'Specific class' },
+  { value: 'student', label: 'Specific student' },
+]
+
+const CHANNEL_OPTIONS = [
+  { value: 'whatsapp', label: 'WhatsApp' },
+  { value: 'sms', label: 'SMS' },
+  { value: 'both', label: 'Both' },
+]
+
+const classLabel = cls => cls?.division ? `${cls.name} — ${cls.division}` : cls?.name || ''
+const queuedStatuses = new Set(['queued', 'pending', 'retry', 'sending'])
+
+function Btn({ children, onClick, disabled, variant = 'secondary', type = 'button', className = '' }) {
+  const mappedVariant = variant === 'primary' ? 'primary' : 'secondary'
   return (
-    <span style={{
-      display: 'inline-flex', alignItems: 'center', gap: 5,
-      padding: '3px 9px', borderRadius: 999,
-      border: `1px solid ${c.border}`,
-      background: c.bg, color: c.text,
-      fontSize: 11, fontWeight: 700,
-      textTransform: 'uppercase', letterSpacing: '0.05em',
-      whiteSpace: 'nowrap', lineHeight: 1,
-    }}>
-      {dot && (
-        <span style={{
-          width: 5, height: 5, borderRadius: '50%',
-          background: dot, flexShrink: 0,
-        }} />
-      )}
-      {children}
-    </span>
-  )
-}
-
-function MetricCard({ label, value, color = tokens.color.text }) {
-  return (
-    <div style={{
-      background: tokens.color.surface,
-      border: `1px solid ${tokens.color.border}`,
-      borderRadius: tokens.radius.lg,
-      padding: '16px 18px',
-    }}>
-      <div style={{ fontSize: 11, fontWeight: 700, color: tokens.color.muted, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-        {label}
-      </div>
-      <div style={{ fontSize: 30, fontWeight: 700, color, marginTop: 4, lineHeight: 1, letterSpacing: '-0.5px' }}>
-        {value}
-      </div>
-    </div>
-  )
-}
-
-function Card({ children, style, noPad }) {
-  return (
-    <div style={{
-      background: tokens.color.surface,
-      border: `1px solid ${tokens.color.border}`,
-      borderRadius: tokens.radius.xl,
-      overflow: 'hidden',
-      ...style,
-    }}>
-      {noPad ? children : <div style={{ padding: '20px' }}>{children}</div>}
-    </div>
-  )
-}
-
-function CardHeader({ title, subtitle, action }) {
-  return (
-    <div style={{
-      display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between',
-      padding: '16px 20px', borderBottom: `1px solid ${tokens.color.border}`,
-      gap: 12,
-    }}>
-      <div>
-        <div style={{ fontSize: 14, fontWeight: 700, color: tokens.color.text }}>{title}</div>
-        {subtitle && <div style={{ fontSize: 12, color: tokens.color.muted, marginTop: 2 }}>{subtitle}</div>}
-      </div>
-      {action}
-    </div>
-  )
-}
-
-function Btn({ onClick, disabled, children, variant = 'default', size = 'md', style: extraStyle }) {
-  const base = {
-    display: 'inline-flex', alignItems: 'center', gap: 6,
-    border: 'none', borderRadius: tokens.radius.md,
-    fontFamily: 'inherit', fontWeight: 700, cursor: disabled ? 'not-allowed' : 'pointer',
-    opacity: disabled ? 0.55 : 1, transition: 'opacity .12s',
-    whiteSpace: 'nowrap',
-  }
-  const sizes = {
-    sm: { height: 30, padding: '0 10px', fontSize: 12 },
-    md: { height: 38, padding: '0 14px', fontSize: 13 },
-    lg: { height: 44, padding: '0 18px', fontSize: 14 },
-  }
-  const variants = {
-    default: { background: tokens.color.surface, color: tokens.color.text, boxShadow: `inset 0 0 0 1px ${tokens.color.borderMd}` },
-    primary: { background: '#1e293b', color: '#fff' },
-    danger:  { background: '#dc2626', color: '#fff' },
-    ghost:   { background: 'transparent', color: tokens.color.muted, boxShadow: `inset 0 0 0 1px ${tokens.color.border}` },
-  }
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      style={{ ...base, ...sizes[size], ...variants[variant], ...extraStyle }}
-    >
+    <button type={type} className={`btn btn-${mappedVariant} ${className}`} onClick={onClick} disabled={disabled}>
       {children}
     </button>
   )
 }
 
-function TogglePill({ options, value, onChange }) {
+function IconButton({ label, onClick, children, active }) {
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-      {options.map(opt => {
-        const active = value === opt.value
-        return (
-          <button
-            key={opt.value}
-            type="button"
-            onClick={() => onChange(opt.value)}
-            style={{
-              height: 32, padding: '0 12px', borderRadius: 999,
-              border: `1px solid ${active ? '#1e293b' : tokens.color.border}`,
-              background: active ? '#1e293b' : tokens.color.surface,
-              color: active ? '#fff' : tokens.color.muted,
-              fontSize: 12, fontWeight: 700, cursor: 'pointer',
-              fontFamily: 'inherit', transition: 'all .1s',
-            }}
-          >
-            {opt.label}
-          </button>
-        )
-      })}
-    </div>
+    <button type="button" className={`notif-icon-btn ${active ? 'is-active' : ''}`} aria-label={label} title={label} onClick={onClick}>
+      {children}
+    </button>
   )
 }
 
-// ── Custom Message Composer ───────────────────────────────────────────────────
-const MSG_LIMIT = 1000
-
-const RECIPIENT_TYPES = [
-  { value: 'all_students',      label: 'All students' },
-  { value: 'all_parents',       label: 'All parents' },
-  { value: 'class',             label: 'Specific class' },
-  { value: 'student',           label: 'Specific student' },
-]
-
-const CHANNEL_OPTIONS = [
-  { value: 'whatsapp', label: 'WhatsApp' },
-  { value: 'sms',      label: 'SMS' },
-  { value: 'both',     label: 'Both' },
-]
-
-function ComposerField({ label, hint, children }) {
+function StatChip({ label, value, tone = 'neutral' }) {
   return (
-    <div style={{ display: 'grid', gap: 6 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <label style={{ fontSize: 12, fontWeight: 700, color: tokens.color.muted, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-          {label}
-        </label>
-        {hint && <span style={{ fontSize: 11, color: tokens.color.subtle }}>{hint}</span>}
-      </div>
+    <span className={`notif-stat-chip tone-${tone}`}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </span>
+  )
+}
+
+function ChoiceCard({ title, description, onClick, active }) {
+  return (
+    <button type="button" className={`notif-choice-card ${active ? 'is-active' : ''}`} onClick={onClick}>
+      <span>{title}</span>
+      <small>{description}</small>
+    </button>
+  )
+}
+
+function Field({ label, hint, children }) {
+  return (
+    <label className="notif-field">
+      <span>
+        {label}
+        {hint && <small>{hint}</small>}
+      </span>
       {children}
+    </label>
+  )
+}
+
+function ToggleGroup({ options, value, onChange }) {
+  return (
+    <div className="notif-toggle-group">
+      {options.map(opt => (
+        <button
+          type="button"
+          key={opt.value}
+          className={value === opt.value ? 'is-active' : ''}
+          onClick={() => onChange(opt.value)}
+        >
+          {opt.label}
+        </button>
+      ))}
     </div>
   )
 }
@@ -245,14 +146,14 @@ function CustomMessageComposer({ onSent }) {
     channel: 'whatsapp',
     message: '',
   })
-  const [classes, setClasses]           = useState([])
-  const [students, setStudents]         = useState([])
-  const [loadingClasses, setLoadingClasses]   = useState(false)
+  const [classes, setClasses] = useState([])
+  const [students, setStudents] = useState([])
+  const [loadingClasses, setLoadingClasses] = useState(false)
   const [loadingStudents, setLoadingStudents] = useState(false)
-  const [confirmOpen, setConfirmOpen]   = useState(false)
-  const [sending, setSending]           = useState(false)
-  const [result, setResult]             = useState(null)
-  const [error, setError]               = useState('')
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     setLoadingClasses(true)
@@ -264,7 +165,10 @@ function CustomMessageComposer({ onSent }) {
 
   useEffect(() => {
     if (form.recipient_type !== 'student') return
-    if (!form.class_id) { setStudents([]); return }
+    if (!form.class_id) {
+      setStudents([])
+      return
+    }
     setLoadingStudents(true)
     studentAPI.list({ class_id: form.class_id, page_size: 200 })
       .then(r => setStudents(r.data?.items || r.data || []))
@@ -283,14 +187,14 @@ function CustomMessageComposer({ onSent }) {
     if (!rt) return ''
     if (form.recipient_type === 'class') {
       const cls = classes.find(c => String(c.id) === String(form.class_id))
-      return cls ? `${rt.label} — ${cls.name}` : rt.label
+      return cls ? `${rt.label} — ${classLabel(cls)}` : rt.label
     }
     if (form.recipient_type === 'student') {
-      const s = students.find(s => String(s.id) === String(form.student_id))
+      const s = students.find(student => String(student.id) === String(form.student_id))
       return s ? `${rt.label} — ${s.name_en || s.name}` : rt.label
     }
     return rt.label
-  }, [form, classes, students])
+  }, [classes, form, students])
 
   const canSubmit = useMemo(() => {
     if (!form.message.trim() || form.message.length > MSG_LIMIT) return false
@@ -308,7 +212,7 @@ function CustomMessageComposer({ onSent }) {
         recipient_type: form.recipient_type,
         channel: form.channel,
         message: form.message.trim(),
-        ...(form.recipient_type === 'class'   ? { class_id:   Number(form.class_id) }   : {}),
+        ...(form.recipient_type === 'class' ? { class_id: Number(form.class_id) } : {}),
         ...(form.recipient_type === 'student' ? { student_id: Number(form.student_id) } : {}),
       }
       const res = await notificationAPI.sendCustomMessage(payload)
@@ -325,471 +229,392 @@ function CustomMessageComposer({ onSent }) {
     }
   }
 
-  const charsLeft  = MSG_LIMIT - form.message.length
-  const charsColor = charsLeft < 0 ? '#dc2626' : charsLeft < 100 ? '#d97706' : tokens.color.subtle
-
-  const selectStyle = {
-    width: '100%', height: 38,
-    border: `1px solid ${tokens.color.borderMd}`,
-    borderRadius: tokens.radius.md,
-    padding: '0 11px', fontSize: 13,
-    color: tokens.color.text, background: tokens.color.surface,
-    fontFamily: 'inherit', fontWeight: 600, outline: 'none',
-  }
+  const charsLeft = MSG_LIMIT - form.message.length
 
   return (
     <>
-      {/* Confirm modal */}
       {confirmOpen && (
-        <div style={{
-          position: 'fixed', inset: 0, zIndex: 400,
-          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
-        }}>
-          <div
-            style={{ position: 'absolute', inset: 0, background: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(4px)' }}
-            onClick={() => setConfirmOpen(false)}
-          />
-          <div style={{
-            position: 'relative', background: tokens.color.surface,
-            borderRadius: tokens.radius.xl, padding: 28,
-            width: '100%', maxWidth: 440,
-            border: `1px solid ${tokens.color.border}`,
-            boxShadow: '0 24px 64px rgba(15,23,42,0.16)',
-          }}>
-            <div style={{ fontSize: 16, fontWeight: 800, color: tokens.color.text, marginBottom: 6 }}>
-              Send this message?
-            </div>
-            <div style={{ fontSize: 13, color: tokens.color.muted, marginBottom: 16, lineHeight: 1.6 }}>
-              To <strong style={{ color: tokens.color.text }}>{recipientLabel}</strong> via{' '}
-              <strong style={{ color: tokens.color.text, textTransform: 'capitalize' }}>{form.channel}</strong>
-            </div>
-            <div style={{
-              padding: '12px 14px', borderRadius: tokens.radius.md,
-              background: tokens.color.page, border: `1px solid ${tokens.color.border}`,
-              fontSize: 13, color: tokens.color.text, lineHeight: 1.65,
-              marginBottom: 22, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-            }}>
-              {form.message.trim()}
-            </div>
-            <div style={{ display: 'flex', gap: 10 }}>
-              <Btn variant="primary" onClick={handleConfirm} style={{ flex: 1, justifyContent: 'center' }}>
-                Confirm &amp; send
-              </Btn>
-              <Btn variant="ghost" onClick={() => setConfirmOpen(false)}>Cancel</Btn>
+        <div className="notif-confirm">
+          <button className="notif-backdrop" type="button" aria-label="Close confirmation" onClick={() => setConfirmOpen(false)} />
+          <div className="notif-confirm-card" role="dialog" aria-modal="true">
+            <h3>Send this message?</h3>
+            <p>
+              To <strong>{recipientLabel}</strong> via <strong>{form.channel}</strong>
+            </p>
+            <div className="notif-message-box">{form.message.trim()}</div>
+            <div className="notif-actions">
+              <Btn variant="primary" onClick={handleConfirm}>Confirm &amp; send</Btn>
+              <Btn onClick={() => setConfirmOpen(false)}>Cancel</Btn>
             </div>
           </div>
         </div>
       )}
 
-      <div style={{ display: 'grid', gap: 16 }}>
-        <ComposerField label="Recipients">
-          <TogglePill
+      <div className="notif-form-stack">
+        <Field label="Recipients">
+          <ToggleGroup
             options={RECIPIENT_TYPES}
             value={form.recipient_type}
-            onChange={v => { set('recipient_type', v); set('class_id', ''); set('student_id', '') }}
+            onChange={v => {
+              set('recipient_type', v)
+              setForm(f => ({ ...f, class_id: '', student_id: '' }))
+            }}
           />
-        </ComposerField>
+        </Field>
 
         {(form.recipient_type === 'class' || form.recipient_type === 'student') && (
-          <ComposerField label="Class">
-            <select
-              value={form.class_id}
-              onChange={e => { set('class_id', e.target.value); set('student_id', '') }}
-              disabled={loadingClasses}
-              style={selectStyle}
-            >
-              <option value="">{loadingClasses ? 'Loading…' : 'Select class'}</option>
-              {classes.map(c => (
-                <option key={c.id} value={c.id}>
-                  {c.division ? `${c.name} — ${c.division}` : c.name}
-                </option>
-              ))}
+          <Field label="Class">
+            <select value={form.class_id} onChange={e => { set('class_id', e.target.value); set('student_id', '') }} disabled={loadingClasses}>
+              <option value="">{loadingClasses ? 'Loading...' : 'Select class'}</option>
+              {classes.map(c => <option key={c.id} value={c.id}>{classLabel(c)}</option>)}
             </select>
-          </ComposerField>
+          </Field>
         )}
 
         {form.recipient_type === 'student' && (
-          <ComposerField label="Student">
-            <select
-              value={form.student_id}
-              onChange={e => set('student_id', e.target.value)}
-              disabled={!form.class_id || loadingStudents}
-              style={selectStyle}
-            >
-              <option value="">
-                {!form.class_id ? 'Select a class first' : loadingStudents ? 'Loading…' : 'Select student'}
-              </option>
-              {students.map(s => (
-                <option key={s.id} value={s.id}>{s.name_en || s.name}</option>
-              ))}
+          <Field label="Student">
+            <select value={form.student_id} onChange={e => set('student_id', e.target.value)} disabled={!form.class_id || loadingStudents}>
+              <option value="">{!form.class_id ? 'Select a class first' : loadingStudents ? 'Loading...' : 'Select student'}</option>
+              {students.map(s => <option key={s.id} value={s.id}>{s.name_en || s.name}</option>)}
             </select>
-          </ComposerField>
+          </Field>
         )}
 
-        <ComposerField label="Channel">
-          <TogglePill
-            options={CHANNEL_OPTIONS}
-            value={form.channel}
-            onChange={v => set('channel', v)}
-          />
-        </ComposerField>
+        <Field label="Channel">
+          <ToggleGroup options={CHANNEL_OPTIONS} value={form.channel} onChange={v => set('channel', v)} />
+        </Field>
 
-        <ComposerField
-          label="Message"
-          hint={`${form.message.length} / ${MSG_LIMIT}`}
-        >
+        <Field label="Message" hint={`${form.message.length} / ${MSG_LIMIT}`}>
           <textarea
             value={form.message}
             onChange={e => set('message', e.target.value)}
-            placeholder="Type your message…"
-            rows={5}
+            placeholder="Type your message..."
+            rows={6}
             maxLength={MSG_LIMIT + 50}
-            style={{
-              width: '100%', minHeight: 120, resize: 'vertical',
-              border: `1px solid ${tokens.color.borderMd}`,
-              borderRadius: tokens.radius.md, padding: '10px 12px',
-              fontSize: 13, color: tokens.color.text,
-              background: tokens.color.surface, fontFamily: 'inherit',
-              fontWeight: 500, lineHeight: 1.65, outline: 'none',
-            }}
           />
-          <div style={{ fontSize: 11.5, color: charsColor, fontWeight: 700, textAlign: 'right' }}>
+          <div className={`notif-char-count ${charsLeft < 0 ? 'is-over' : ''}`}>
             {charsLeft < 0 ? `${Math.abs(charsLeft)} over limit` : `${charsLeft} remaining`}
           </div>
-        </ComposerField>
+        </Field>
 
-        {error && (
-          <div style={{
-            padding: '10px 14px', borderRadius: tokens.radius.md,
-            background: tokens.color.red.bg,
-            border: `1px solid ${tokens.color.red.border}`,
-            color: tokens.color.red.text,
-            fontSize: 13, fontWeight: 600,
-          }}>
-            {error}
-          </div>
-        )}
-
+        {error && <div className="notif-alert is-error">{error}</div>}
         {result && (
-          <div style={{
-            padding: '12px 14px', borderRadius: tokens.radius.md,
-            background: tokens.color.green.bg,
-            border: `1px solid ${tokens.color.green.border}`,
-            fontSize: 13, color: tokens.color.green.text, lineHeight: 1.6,
-          }}>
+          <div className="notif-alert is-success">
             <strong>Done.</strong> {result.sent} message{result.sent !== 1 ? 's' : ''} sent
-            {result.failed > 0 && (
-              <span style={{ color: tokens.color.amber.text }}> · {result.failed} failed (missing numbers)</span>
-            )}
+            {result.failed > 0 && <span> · {result.failed} failed</span>}
           </div>
         )}
 
-        <Btn
-          variant="primary"
-          disabled={!canSubmit || sending}
-          onClick={() => setConfirmOpen(true)}
-          style={{
-            width: '100%', justifyContent: 'center',
-            height: 44, fontSize: 14,
-          }}
-        >
-          {sending ? (
-            <>
-              <span style={{
-                width: 14, height: 14, border: '2px solid rgba(255,255,255,0.35)',
-                borderTopColor: '#fff', borderRadius: '50%',
-                animation: 'spin 0.7s linear infinite', display: 'inline-block',
-              }} />
-              Sending…
-            </>
-          ) : (
-            <>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-              </svg>
-              Send message
-            </>
-          )}
+        <Btn variant="primary" disabled={!canSubmit || sending} onClick={() => setConfirmOpen(true)}>
+          {sending ? 'Sending...' : 'Send message'}
         </Btn>
       </div>
     </>
   )
 }
 
-// ── Delivery Log (card rows + pagination) ─────────────────────────────────────
-const PAGE_SIZE = 10
+function QuickBlastFlow({ onSent }) {
+  const [kind, setKind] = useState('')
+  const [scope, setScope] = useState('school')
+  const [classId, setClassId] = useState('')
+  const [classes, setClasses] = useState([])
+  const [loadingClasses, setLoadingClasses] = useState(false)
+  const [preview, setPreview] = useState(null)
+  const [busy, setBusy] = useState('')
 
-function LogRow({ row, busy, onRetry }) {
-  const isRetryable = ['failed', 'retry'].includes(row.status)
+  useEffect(() => {
+    setLoadingClasses(true)
+    setupAPI.getClasses()
+      .then(r => setClasses(r.data || []))
+      .catch(err => toast.error(extractError(err)))
+      .finally(() => setLoadingClasses(false))
+  }, [])
+
+  useEffect(() => {
+    setPreview(null)
+  }, [kind, scope, classId])
+
+  const selectedClassId = scope === 'class' && classId ? Number(classId) : undefined
+  const canPreview = kind && (scope === 'school' || classId)
+
+  const previewBlast = async () => {
+    if (!canPreview) return
+    try {
+      setBusy('preview')
+      const res = kind === 'fees'
+        ? await notificationAPI.previewFeeReminders(undefined, selectedClassId)
+        : await notificationAPI.previewLowAttendance({ ...(selectedClassId ? { class_id: selectedClassId } : {}) })
+      setPreview(res.data)
+    } catch (err) {
+      toast.error(extractError(err))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const triggerBlast = async () => {
+    if (!preview) {
+      toast.error('Preview recipients before sending')
+      return
+    }
+    try {
+      setBusy('send')
+      const res = kind === 'fees'
+        ? await notificationAPI.triggerFeeReminders(undefined, selectedClassId)
+        : await notificationAPI.triggerLowAttendance({ ...(selectedClassId ? { class_id: selectedClassId } : {}) })
+      toast.success(`${res.data.queued || 0} notification${res.data.queued === 1 ? '' : 's'} queued`)
+      setPreview(null)
+      onSent?.()
+    } catch (err) {
+      toast.error(extractError(err))
+    } finally {
+      setBusy('')
+    }
+  }
+
   return (
-    <div style={{
-      display: 'grid',
-      gridTemplateColumns: 'minmax(0,1fr) auto',
-      gap: 12,
-      padding: '13px 18px',
-      borderBottom: `1px solid ${tokens.color.border}`,
-      alignItems: 'start',
-    }}>
-      {/* Left: main info */}
-      <div style={{ minWidth: 0 }}>
-        {/* Row 1: badges */}
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
-          <Badge tone={typeBadge[row.notification_type] || 'slate'}>
-            {typeLabel[row.notification_type] || row.notification_type}
-          </Badge>
-          <Badge tone={row.channel === 'sms' ? 'amber' : 'info'}>
-            {row.channel}
-          </Badge>
-          <Badge tone={statusBadge[row.status] || 'slate'} dot={statusDot[row.status]}>
-            {row.status}
-          </Badge>
-        </div>
-        {/* Row 2: phone + date */}
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 5 }}>
-          <span style={{ fontSize: 13, fontWeight: 700, color: tokens.color.text, fontVariantNumeric: 'tabular-nums' }}>
-            {row.recipient_phone}
-          </span>
-          <span style={{ fontSize: 12, color: tokens.color.subtle }}>
-            {row.created_at
-              ? new Date(row.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-              : '—'}
-          </span>
-        </div>
-        {/* Row 3: message preview */}
-        <div style={{
-          fontSize: 12.5, color: tokens.color.muted, lineHeight: 1.5,
-          overflow: 'hidden', display: '-webkit-box',
-          WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
-        }}>
-          {row.message_preview || row.template_name || '—'}
-        </div>
-        {row.error_message && (
-          <div style={{ fontSize: 11.5, color: tokens.color.red.text, marginTop: 4, lineHeight: 1.4 }}>
-            {row.error_message}
+    <div className="notif-form-stack">
+      <div className="notif-choice-grid">
+        <ChoiceCard title="Fee reminders" description="Outstanding fee balances" active={kind === 'fees'} onClick={() => setKind('fees')} />
+        <ChoiceCard title="Attendance alerts" description="Low attendance warnings" active={kind === 'attendance'} onClick={() => setKind('attendance')} />
+      </div>
+
+      <Field label="Scope">
+        <ToggleGroup
+          options={[
+            { value: 'school', label: 'All Classes' },
+            { value: 'class', label: 'Specific class' },
+          ]}
+          value={scope}
+          onChange={v => {
+            setScope(v)
+            setClassId('')
+          }}
+        />
+      </Field>
+
+      {scope === 'class' && (
+        <Field label="Class">
+          <select value={classId} onChange={e => setClassId(e.target.value)} disabled={loadingClasses}>
+            <option value="">{loadingClasses ? 'Loading...' : 'Select class'}</option>
+            {classes.map(c => <option key={c.id} value={c.id}>{classLabel(c)}</option>)}
+          </select>
+        </Field>
+      )}
+
+      <Btn variant="primary" disabled={!canPreview || busy === 'preview'} onClick={previewBlast}>
+        {busy === 'preview' ? 'Previewing...' : 'Preview recipients'}
+      </Btn>
+
+      {preview && (
+        <div className="notif-preview">
+          <div className="notif-preview-head">
+            <div>
+              <strong>{preview.recipient_count}</strong>
+              <span>recipients</span>
+            </div>
+            <div>
+              <strong>{preview.excluded_count}</strong>
+              <span>excluded</span>
+            </div>
           </div>
+          {preview.provider_warning && <div className="notif-alert is-warning">{preview.provider_warning}</div>}
+          {preview.sample_message && (
+            <div className="notif-sample">
+              <span>Sample message</span>
+              <p>{preview.sample_message}</p>
+            </div>
+          )}
+          {preview.recipients?.length > 0 && (
+            <div className="notif-recipient-list">
+              {preview.recipients.map(recipient => (
+                <div key={`${recipient.student_id}-${recipient.phone || 'missing'}`}>
+                  <strong>{recipient.student_name}</strong>
+                  <span>{recipient.phone}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <Btn variant="primary" disabled={busy === 'send' || preview.recipient_count <= 0} onClick={triggerBlast}>
+            {busy === 'send' ? 'Sending...' : 'Confirm & send'}
+          </Btn>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SendOverlay({ open, onClose, onSent }) {
+  const [step, setStep] = useState('choice')
+
+  const close = () => {
+    setStep('choice')
+    onClose()
+  }
+
+  if (!open) return null
+
+  return (
+    <div className="notif-overlay-shell">
+      <button className="notif-backdrop" type="button" aria-label="Close send panel" onClick={close} />
+      <aside className="notif-send-panel" role="dialog" aria-modal="true" aria-label="Send notification">
+        <div className="notif-send-head">
+          {step !== 'choice' ? (
+            <IconButton label="Back" onClick={() => setStep('choice')}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 18l-6-6 6-6" /></svg>
+            </IconButton>
+          ) : <span />}
+          <div>
+            <h2>Send</h2>
+            <p>{step === 'choice' ? 'Choose a flow' : step === 'quick' ? 'Quick blast' : 'Custom message'}</p>
+          </div>
+          <IconButton label="Close" onClick={close}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M18 6L6 18M6 6l12 12" /></svg>
+          </IconButton>
+        </div>
+
+        <div className="notif-send-body">
+          {step === 'choice' && (
+            <div className="notif-choice-grid">
+              <ChoiceCard title="Quick blast" description="Fee reminders or attendance alerts with backend preview" onClick={() => setStep('quick')} />
+              <ChoiceCard title="Custom message" description="Use the existing recipient, class, student, channel and message composer" onClick={() => setStep('custom')} />
+            </div>
+          )}
+          {step === 'quick' && <QuickBlastFlow onSent={onSent} />}
+          {step === 'custom' && <CustomMessageComposer onSent={onSent} />}
+        </div>
+      </aside>
+    </div>
+  )
+}
+
+function groupLabel(date) {
+  const today = new Date()
+  const yesterday = new Date()
+  yesterday.setDate(today.getDate() - 1)
+  if (date.toDateString() === today.toDateString()) return 'Today'
+  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday'
+  return 'Earlier'
+}
+
+function groupedRows(rows) {
+  return rows.reduce((groups, row) => {
+    const date = row.created_at ? new Date(row.created_at) : new Date(0)
+    const label = row.created_at ? groupLabel(date) : 'Earlier'
+    if (!groups[label]) groups[label] = []
+    groups[label].push(row)
+    return groups
+  }, {})
+}
+
+function FeedItem({ row, busy, onRetry }) {
+  const retryable = ['failed', 'retry'].includes(row.status)
+  return (
+    <article
+      className={`notif-feed-item status-${row.status || 'unknown'}`}
+      style={{ '--row-accent': typeAccent[row.notification_type] || '#64748b' }}
+    >
+      <div className="notif-feed-main">
+        <div className="notif-feed-meta">
+          <span>{typeLabel[row.notification_type] || row.notification_type}</span>
+          <span>{row.channel}</span>
+          <span className="notif-status">
+            <i style={{ background: statusDot[row.status] || '#64748b' }} />
+            {row.status}
+          </span>
+        </div>
+        <div className="notif-recipient">{row.recipient_phone || row.recipients?.join(', ') || 'No recipient'}</div>
+        <p>{row.message_preview || row.template_name || 'No message preview available'}</p>
+        {row.error_message && <div className="notif-row-error">{row.error_message}</div>}
+      </div>
+      <div className="notif-feed-side">
+        <time>{row.created_at ? new Date(row.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '-'}</time>
+        {retryable && (
+          <Btn variant="secondary" disabled={busy === `retry-${row.id}`} onClick={() => onRetry(row)}>
+            {busy === `retry-${row.id}` ? 'Retrying...' : 'Retry'}
+          </Btn>
         )}
       </div>
-      {/* Right: action */}
-      <div style={{ paddingTop: 2 }}>
-        {isRetryable ? (
-          <Btn size="sm" disabled={busy === `retry-${row.id}`} onClick={() => onRetry(row)}>
-            {busy === `retry-${row.id}` ? 'Retrying…' : 'Retry'}
-          </Btn>
-        ) : null}
+    </article>
+  )
+}
+
+function FilterSheet({ open, filters, setFilters, onClose }) {
+  if (!open) return null
+  return (
+    <div className="notif-filter-popover">
+      <Field label="Type">
+        <select value={filters.notification_type} onChange={e => setFilters(f => ({ ...f, notification_type: e.target.value }))}>
+          <option value="">All types</option>
+          {typeOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </Field>
+      <Field label="Channel">
+        <select value={filters.channel} onChange={e => setFilters(f => ({ ...f, channel: e.target.value }))}>
+          {channelOptions.map(([value, label]) => <option key={value || 'all'} value={value}>{label}</option>)}
+        </select>
+      </Field>
+      <div className="notif-actions">
+        <Btn onClick={() => setFilters(f => ({ ...f, notification_type: '', channel: '' }))}>Clear</Btn>
+        <Btn variant="primary" onClick={onClose}>Apply</Btn>
       </div>
     </div>
   )
 }
 
-function DeliveryLog({ rows, loading, filters, setFilters, activeFilterCount, busy, onRetry, selectStyle }) {
-  const [page, setPage] = useState(1)
-
-  // Reset to page 1 whenever filters or rows change
-  useEffect(() => { setPage(1) }, [filters, rows.length])
-
-  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
-  const pageRows   = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-
-  // Build page number list with ellipsis
-  const pageNums = useMemo(() => {
-    if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i + 1)
-    const near = new Set([1, totalPages, page, page - 1, page + 1].filter(n => n >= 1 && n <= totalPages))
-    const sorted = [...near].sort((a, b) => a - b)
-    const result = []
-    sorted.forEach((n, i) => {
-      if (i > 0 && n - sorted[i - 1] > 1) result.push('…')
-      result.push(n)
-    })
-    return result
-  }, [totalPages, page])
-
-  return (
-    <Card noPad style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', marginBottom: 16 }}>
-      <CardHeader
-        title="Delivery log"
-        subtitle={`${rows.length} record${rows.length !== 1 ? 's' : ''}${activeFilterCount ? ` · ${activeFilterCount} filter${activeFilterCount > 1 ? 's' : ''} active` : ''}`}
-        action={
-          activeFilterCount > 0 ? (
-            <Btn size="sm" variant="ghost" onClick={() => setFilters({ notification_type: '', status: '', channel: '' })}>
-              Clear filters
-            </Btn>
-          ) : null
-        }
-      />
-
-      {/* Filters */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-        gap: 10, padding: '12px 18px',
-        borderBottom: `1px solid ${tokens.color.border}`,
-        flexShrink: 0,
-      }}>
-        <select value={filters.notification_type} onChange={e => setFilters(f => ({ ...f, notification_type: e.target.value }))} style={selectStyle}>
-          <option value="">All types</option>
-          <option value="payment_confirmed">Payment</option>
-          <option value="fee_due">Fee due</option>
-          <option value="low_attendance">Low attendance</option>
-          <option value="result_published">Result</option>
-          <option value="custom_message">Custom</option>
-          <option value="registration_invite">Reg. invite</option>
-          <option value="test">Test</option>
-        </select>
-        <select value={filters.status} onChange={e => setFilters(f => ({ ...f, status: e.target.value }))} style={selectStyle}>
-          <option value="">All statuses</option>
-          <option value="sent">Sent</option>
-          <option value="queued">Queued</option>
-          <option value="pending">Pending</option>
-          <option value="sending">Sending</option>
-          <option value="retry">Retry</option>
-          <option value="failed">Failed</option>
-        </select>
-        <select value={filters.channel} onChange={e => setFilters(f => ({ ...f, channel: e.target.value }))} style={selectStyle}>
-          <option value="">All channels</option>
-          <option value="whatsapp">WhatsApp</option>
-          <option value="sms">SMS</option>
-        </select>
-      </div>
-
-      {/* Rows */}
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-        {loading ? (
-          Array.from({ length: PAGE_SIZE }).map((_, i) => (
-            <div key={i} style={{ padding: '14px 18px', borderBottom: `1px solid ${tokens.color.border}`, display: 'grid', gap: 8 }}>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <Skeleton height="20px" width="72px" />
-                <Skeleton height="20px" width="60px" />
-                <Skeleton height="20px" width="50px" />
-              </div>
-              <Skeleton height="13px" width="45%" />
-              <Skeleton height="12px" width="80%" />
-            </div>
-          ))
-        ) : rows.length === 0 ? (
-          <div style={{ padding: '48px 20px' }}>
-            <EmptyState
-              title="No notifications yet"
-              description="Delivery records appear here once the first message is queued."
-            />
-          </div>
-        ) : pageRows.map(row => (
-          <LogRow key={row.id} row={row} busy={busy} onRetry={onRetry} />
-        ))}
-      </div>
-
-      {/* Pagination */}
-      {!loading && rows.length > PAGE_SIZE && (
-        <div style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          padding: '10px 18px', borderTop: `1px solid ${tokens.color.border}`,
-          flexShrink: 0, gap: 12, flexWrap: 'wrap',
-        }}>
-          <span style={{ fontSize: 12, color: tokens.color.muted }}>
-            {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, rows.length)} of {rows.length}
-          </span>
-          <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-            <Btn size="sm" variant="ghost" disabled={page === 1} onClick={() => setPage(p => p - 1)}>
-              ‹ Prev
-            </Btn>
-            {pageNums.map((n, i) =>
-              n === '…' ? (
-                <span key={`ellipsis-${i}`} style={{ padding: '0 4px', fontSize: 13, color: tokens.color.subtle }}>…</span>
-              ) : (
-                <button
-                  key={n}
-                  onClick={() => setPage(n)}
-                  style={{
-                    width: 30, height: 30, borderRadius: tokens.radius.md,
-                    border: n === page ? 'none' : `1px solid ${tokens.color.border}`,
-                    background: n === page ? tokens.color.text : 'transparent',
-                    color: n === page ? tokens.color.surface : tokens.color.muted,
-                    fontSize: 12, fontWeight: 700, cursor: 'pointer',
-                    fontFamily: 'inherit',
-                  }}
-                >
-                  {n}
-                </button>
-              )
-            )}
-            <Btn size="sm" variant="ghost" disabled={page === totalPages} onClick={() => setPage(p => p + 1)}>
-              Next ›
-            </Btn>
-          </div>
-        </div>
-      )}
-    </Card>
-  )
-}
-
-// ── Main Page ─────────────────────────────────────────────────────────────────
 export default function Notifications() {
-  const [rows, setRows]       = useState([])
+  const [allRows, setAllRows] = useState([])
+  const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
+  const [hasMore, setHasMore] = useState(false)
   const [filters, setFilters] = useState({ notification_type: '', status: '', channel: '' })
-  const [busy, setBusy]       = useState('')
-  const [preview, setPreview] = useState(null)
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [sendOpen, setSendOpen] = useState(false)
+  const [busy, setBusy] = useState('')
 
-  const load = useCallback(() => {
+  const apiFilters = useMemo(() => {
+    const params = { limit: PAGE_SIZE }
+    if (filters.notification_type) params.notification_type = filters.notification_type
+    if (filters.channel) params.channel = filters.channel
+    if (filters.status) params.status = filters.status
+    return params
+  }, [filters.channel, filters.notification_type, filters.status])
+
+  const load = useCallback((pageNumber = page) => {
+    const offset = (pageNumber - 1) * PAGE_SIZE
     setLoading(true)
-    notificationAPI.list(Object.fromEntries(Object.entries(filters).filter(([, v]) => v)))
-      .then(r => setRows(r.data || []))
+    notificationAPI.list({ ...apiFilters, offset })
+      .then(r => {
+        const nextRows = r.data || []
+        setAllRows(nextRows)
+        setHasMore(nextRows.length === PAGE_SIZE)
+      })
       .catch(err => toast.error(extractError(err)))
       .finally(() => setLoading(false))
-  }, [filters])
+  }, [apiFilters, page])
 
   useEffect(() => { load() }, [load])
 
+  const updateFilters = updater => {
+    setPage(1)
+    setFilters(updater)
+  }
+
+  const rows = useMemo(() => {
+    return allRows
+  }, [allRows])
+
   const stats = useMemo(() => ({
-    total:  rows.length,
-    sent:   rows.filter(r => r.status === 'sent').length,
-    failed: rows.filter(r => r.status === 'failed').length,
-    queued: rows.filter(r => ['queued', 'pending', 'retry', 'sending'].includes(r.status)).length,
-  }), [rows])
+    total: allRows.length,
+    sent: allRows.filter(r => r.status === 'sent').length,
+    queued: allRows.filter(r => queuedStatuses.has(r.status)).length,
+    failed: allRows.filter(r => r.status === 'failed').length,
+  }), [allRows])
 
-  const activeFilterCount = useMemo(() => Object.values(filters).filter(Boolean).length, [filters])
+  const activeFilterCount = [filters.notification_type, filters.channel].filter(Boolean).length
+  const groups = groupedRows(rows)
 
-  const previewBlast = async (kind) => {
-    try {
-      setBusy(`preview-${kind}`)
-      const res = kind === 'fees'
-        ? await notificationAPI.previewFeeReminders()
-        : await notificationAPI.previewLowAttendance({})
-      setPreview({ kind, ...res.data })
-    } catch (err) {
-      toast.error(extractError(err))
-    } finally {
-      setBusy('')
-    }
-  }
-
-  const trigger = async (kind) => {
-    if (!preview || preview.kind !== kind) {
-      toast.error('Preview recipients before sending')
-      return
-    }
-    const count    = preview.recipient_count
-    const excluded = preview.excluded_count
-    const confirmed = window.confirm(
-      `Send to ${count} recipient${count !== 1 ? 's' : ''}?` +
-      (excluded ? `\n${excluded} excluded.` : '')
-    )
-    if (!confirmed) return
-    try {
-      setBusy(kind)
-      const res = kind === 'fees'
-        ? await notificationAPI.triggerFeeReminders()
-        : await notificationAPI.triggerLowAttendance({})
-      toast.success(`${res.data.queued || 0} notification${res.data.queued === 1 ? '' : 's'} queued`)
-      setPreview(null)
-      load()
-    } catch (err) {
-      toast.error(extractError(err))
-    } finally {
-      setBusy('')
-    }
-  }
-
-  const retryNotification = async (row) => {
+  const retryNotification = async row => {
     try {
       setBusy(`retry-${row.id}`)
       await notificationAPI.retry(row.id)
@@ -802,236 +627,204 @@ export default function Notifications() {
     }
   }
 
-  const selectStyle = {
-    height: 38, border: `1px solid ${tokens.color.borderMd}`,
-    borderRadius: tokens.radius.md, padding: '0 10px',
-    fontSize: 13, fontWeight: 600, color: tokens.color.text,
-    background: tokens.color.surface, fontFamily: 'inherit', outline: 'none',
-    width: '100%',
+  const afterSend = () => {
+    load()
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+    <div className="notif-page">
       <style>{`
-        @keyframes spin { to { transform: rotate(360deg); } }
-        @media (max-width: 640px) {
-          .notif-grid-2 { grid-template-columns: 1fr !important; }
-          .notif-metrics { grid-template-columns: repeat(2, 1fr) !important; }
-          .notif-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-          .notif-filters { grid-template-columns: 1fr 1fr !important; }
-          .notif-header-actions { flex-direction: column; align-items: flex-start !important; gap: 10px !important; }
+        .notif-page {
+          --notif-primary: var(--brand-600);
+          --notif-primary-strong: var(--brand-700);
+          --notif-primary-soft: var(--brand-50);
+          --notif-info: var(--brand-600);
+          --notif-info-soft: var(--brand-50);
+          --notif-warning: var(--warning-600);
+          --notif-warning-soft: var(--warning-50);
+          --notif-danger: var(--danger-600);
+          --notif-danger-soft: var(--danger-50);
+          --notif-violet: var(--purple-600);
+          --notif-violet-soft: var(--purple-50);
+          height: 100%;
+          overflow: auto;
+          background: var(--surface-page, #f6f7f9);
+          color: var(--text-primary, #0f172a);
+          font-family: var(--font-sans, inherit);
         }
-        @media (max-width: 400px) {
-          .notif-metrics { grid-template-columns: 1fr 1fr !important; }
-          .notif-filters { grid-template-columns: 1fr !important; }
+        .notif-wrap { width: min(1520px, calc(100% - 32px)); margin: 0 auto; padding: 16px 0 24px; }
+        .notif-stat-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 5px 10px; border: 1px solid var(--border-default); border-radius: var(--radius-full); background: var(--surface-0); font-size: 12px; color: var(--text-secondary); box-shadow: var(--shadow-xs); }
+        .notif-stat-chip strong { color: var(--text-primary, #0f172a); font-size: 12px; }
+        .notif-stat-chip.tone-success strong { color: var(--success-700); }
+        .notif-stat-chip.tone-info strong { color: var(--brand-700); }
+        .notif-stat-chip.tone-danger strong { color: var(--danger-700); }
+        .notif-stat-chip.tone-success { border-color: var(--success-100); background: var(--success-50); }
+        .notif-stat-chip.tone-info { border-color: var(--brand-100); background: var(--brand-50); }
+        .notif-stat-chip.tone-danger { border-color: var(--danger-100); background: var(--danger-50); }
+        .notif-log-card {
+          margin-top: 2px;
+          background: var(--surface-page, #f6f7f9);
+        }
+        .notif-tabs-row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px 0; flex-wrap: wrap; border-bottom: 1px solid var(--border-subtle); }
+        .notif-tabs { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+        .notif-tab { border: 0; border-bottom: 2px solid transparent; background: transparent; padding: 8px 0; color: var(--text-secondary, #64748b); font: inherit; font-size: 13px; font-weight: 750; cursor: pointer; }
+        .notif-tab.is-active { color: var(--notif-primary-strong); border-bottom-color: var(--notif-primary); }
+        .notif-icon-btn { width: 36px; min-height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font: inherit; font-weight: 800; cursor: pointer; border-radius: var(--radius-md); border: 1px solid var(--border-default); background: var(--surface-0); color: var(--text-secondary); }
+        .notif-icon-btn.is-active { background: var(--notif-primary); border-color: var(--notif-primary); color: #fff; }
+        .notif-filter-control { position: relative; }
+        .notif-filter-popover { position: absolute; right: 0; top: 44px; width: min(320px, calc(100vw - 32px)); background: var(--surface-0, #fff); border: 1px solid var(--border-default, #e5e7eb); border-radius: 8px; box-shadow: var(--shadow-lg, 0 18px 40px rgba(15,23,42,.14)); padding: 14px; z-index: 20; display: grid; gap: 12px; }
+        .notif-feed { display: grid; padding: 8px 0 0; }
+        .notif-day-group { display: grid; }
+        .notif-day-label { font-size: 12px; font-weight: 850; color: var(--text-secondary, #64748b); text-transform: uppercase; letter-spacing: .04em; padding: 12px 18px 8px; background: var(--gray-50); border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); }
+        .notif-feed-item { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(156px, auto); gap: 18px; padding: 14px 18px 14px 22px; border-bottom: 1px solid var(--border-subtle); background: var(--surface-0); overflow: hidden; }
+        .notif-feed-item::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--row-accent); }
+        .notif-feed-item:hover { background: var(--gray-50); }
+        .notif-feed-main { min-width: 0; display: grid; gap: 5px; }
+        .notif-feed-meta { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; font-size: 11px; font-weight: 850; color: var(--text-secondary, #64748b); text-transform: uppercase; letter-spacing: .04em; }
+        .notif-feed-meta > span { background: var(--gray-50); border: 1px solid var(--border-default); border-radius: var(--radius-full); padding: 3px 7px; line-height: 1; }
+        .notif-status { display: inline-flex; align-items: center; gap: 5px; }
+        .notif-status i { width: 7px; height: 7px; border-radius: 999px; display: inline-block; }
+        .notif-recipient { font-size: 13px; font-weight: 850; color: var(--text-primary, #0f172a); overflow-wrap: anywhere; }
+        .notif-feed-item p { margin: 0; color: var(--text-secondary, #64748b); font-size: 13px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+        .notif-row-error { color: #b91c1c; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+        .notif-feed-side { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+        .notif-feed-side time { font-size: 12px; color: var(--text-tertiary, #94a3b8); white-space: nowrap; }
+        .notif-pagination { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 16px 16px; flex-wrap: wrap; }
+        .notif-pagination span { color: var(--text-secondary, #64748b); font-size: 13px; font-weight: 800; }
+        .notif-form-stack { display: grid; gap: 16px; }
+        .notif-field { display: grid; gap: 7px; font-size: 12px; font-weight: 850; color: var(--text-secondary, #64748b); text-transform: uppercase; letter-spacing: .04em; }
+        .notif-field > span { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+        .notif-field small { color: var(--text-tertiary, #94a3b8); font-size: 11px; font-weight: 750; text-transform: none; letter-spacing: 0; }
+        .notif-field select, .notif-field textarea { width: 100%; border: 1px solid var(--border-default, #d1d5db); border-radius: 8px; background: var(--surface-0, #fff); color: var(--text-primary, #0f172a); font: inherit; font-size: 13px; font-weight: 650; outline: none; }
+        .notif-field select { height: 38px; padding: 0 10px; }
+        .notif-field textarea { min-height: 128px; resize: vertical; padding: 10px 12px; line-height: 1.55; text-transform: none; letter-spacing: 0; }
+        .notif-toggle-group { display: flex; flex-wrap: wrap; gap: 7px; }
+        .notif-toggle-group button { min-height: 34px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--border-default, #e5e7eb); background: var(--surface-0, #fff); color: var(--text-secondary, #64748b); font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
+        .notif-toggle-group button.is-active { background: var(--notif-primary); border-color: var(--notif-primary); color: #fff; }
+        .notif-choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .notif-choice-card { text-align: left; border: 1px solid var(--border-default); background: var(--surface-0); border-radius: var(--radius-md); padding: 14px; min-height: 104px; cursor: pointer; font: inherit; display: grid; align-content: start; gap: 6px; box-shadow: var(--shadow-xs); }
+        .notif-choice-card:hover { border-color: var(--brand-200); background: var(--brand-50); }
+        .notif-choice-card.is-active { border-color: var(--brand-500); box-shadow: inset 0 0 0 1px var(--brand-500), var(--shadow-sm); background: var(--brand-50); }
+        .notif-choice-card span { font-size: 14px; font-weight: 850; color: var(--text-primary, #0f172a); }
+        .notif-choice-card small { font-size: 12.5px; line-height: 1.45; color: var(--text-secondary, #64748b); }
+        .notif-overlay-shell, .notif-confirm { position: fixed; inset: 0; z-index: 300; display: flex; justify-content: flex-end; }
+        .notif-backdrop { position: absolute; inset: 0; border: 0; background: rgba(15,23,42,.45); backdrop-filter: blur(3px); cursor: pointer; }
+        .notif-send-panel { position: relative; width: min(520px, 100%); height: 100%; background: var(--surface-0); border-left: 1px solid var(--border-default); box-shadow: var(--shadow-xl, -20px 0 50px rgba(15,23,42,.16)); display: flex; flex-direction: column; }
+        .notif-send-head { min-height: 66px; padding: 12px 14px; border-bottom: 1px solid var(--border-subtle); display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px; align-items: center; gap: 10px; }
+        .notif-send-head h2 { margin: 0; text-align: center; font-size: 17px; font-weight: 850; }
+        .notif-send-head p { margin: 2px 0 0; text-align: center; color: var(--text-secondary, #64748b); font-size: 12px; }
+        .notif-send-body { padding: 16px; overflow: auto; min-height: 0; }
+        .notif-preview { border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 14px; display: grid; gap: 12px; background: var(--surface-1); }
+        .notif-preview-head { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .notif-preview-head div { border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 10px; display: grid; gap: 2px; background: var(--surface-0); }
+        .notif-preview-head strong { font-size: 24px; line-height: 1; color: var(--brand-700); }
+        .notif-preview-head span, .notif-sample span { color: var(--text-secondary, #64748b); font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+        .notif-sample p { margin: 5px 0 0; color: var(--text-primary, #0f172a); font-size: 13px; line-height: 1.5; }
+        .notif-recipient-list { display: grid; gap: 6px; max-height: 190px; overflow: auto; }
+        .notif-recipient-list div { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border-default, #e5e7eb); font-size: 12.5px; }
+        .notif-recipient-list span { color: var(--text-secondary, #64748b); overflow-wrap: anywhere; }
+        .notif-alert { border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.45; text-transform: none; letter-spacing: 0; }
+        .notif-alert.is-error { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
+        .notif-alert.is-success { background: #f0fdf4; border: 1px solid #bbf7d0; color: #15803d; }
+        .notif-alert.is-warning { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+        .notif-char-count { text-align: right; color: var(--text-tertiary, #94a3b8); font-size: 11px; font-weight: 800; }
+        .notif-char-count.is-over { color: #dc2626; }
+        .notif-confirm { justify-content: center; align-items: center; padding: 16px; z-index: 420; }
+        .notif-confirm-card { position: relative; width: min(440px, 100%); background: var(--surface-0, #fff); border: 1px solid var(--border-default, #e5e7eb); border-radius: 8px; padding: 20px; box-shadow: var(--shadow-xl, 0 24px 64px rgba(15,23,42,.16)); }
+        .notif-confirm-card h3 { margin: 0 0 6px; font-size: 16px; }
+        .notif-confirm-card p { margin: 0 0 14px; color: var(--text-secondary, #64748b); font-size: 13px; }
+        .notif-message-box { padding: 12px; border-radius: 8px; background: var(--surface-page, #f6f7f9); border: 1px solid var(--border-default, #e5e7eb); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 16px; }
+        .notif-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+        @media (max-width: 720px) {
+          .notif-wrap { width: 100%; padding: 12px; }
+          .notif-top-actions { width: 100%; }
+          .notif-feed-item { grid-template-columns: 1fr; }
+          .notif-feed-side { align-items: flex-start; }
+          .notif-feed-side time { white-space: normal; }
+          .notif-choice-grid { grid-template-columns: 1fr; }
+          .notif-overlay-shell { align-items: flex-end; justify-content: center; }
+          .notif-send-panel { height: min(92vh, 760px); border-left: 0; border-radius: 14px 14px 0 0; width: 100%; }
+          .notif-filter-control { position: static; }
+          .notif-filter-popover { position: fixed; left: 12px; right: 12px; top: auto; bottom: 12px; width: auto; z-index: 220; }
         }
       `}</style>
 
-      <div style={{ maxWidth: 1140, margin: '0 auto', padding: '20px 16px 0', width: '100%', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-
-        {/* ── Page header ── */}
-        <div className="notif-header-actions" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 24, flexWrap: 'wrap', flexShrink: 0 }}>
-          <div>
-            <h1 style={{ fontSize: 22, fontWeight: 800, color: tokens.color.text, letterSpacing: '-0.4px', margin: 0 }}>
-              Notifications
-            </h1>
-            <p style={{ fontSize: 13.5, color: tokens.color.muted, marginTop: 4 }}>
-              WhatsApp &amp; SMS delivery, custom messages, and batch blasts.
-            </p>
-          </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Btn
-              onClick={() => previewBlast('fees')}
-              disabled={busy === 'preview-fees'}
-            >
-              {busy === 'preview-fees' ? 'Previewing…' : 'Preview fee reminders'}
-            </Btn>
-            <Btn
-              onClick={() => previewBlast('attendance')}
-              disabled={busy === 'preview-attendance'}
-            >
-              {busy === 'preview-attendance' ? 'Previewing…' : 'Preview attendance alerts'}
-            </Btn>
-          </div>
-        </div>
-
-        {/* ── Metric row ── */}
-        <div
-          className="notif-metrics"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-            gap: 10, marginBottom: 16, flexShrink: 0,
-          }}
-        >
-          <MetricCard label="Total"  value={stats.total}  color={tokens.color.text} />
-          <MetricCard label="Sent"   value={stats.sent}   color="#15803d" />
-          <MetricCard label="Queued" value={stats.queued} color="#1d4ed8" />
-          <MetricCard label="Failed" value={stats.failed} color="#b91c1c" />
-        </div>
-
-        {/* ── Hero + Provider row ── */}
-        <div
-          className="notif-grid-2"
-          style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.5fr) minmax(280px,0.65fr)', gap: 14, marginBottom: 14, flexShrink: 0 }}
-        >
-          {/* Hero */}
-          <Card style={{ border: `1px solid ${tokens.color.border}` }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: tokens.color.subtle, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>
-              Delivery operations
-            </div>
-            <h2 style={{
-              margin: 0, fontSize: 'clamp(20px, 2.8vw, 32px)',
-              fontWeight: 800, lineHeight: 1.07,
-              letterSpacing: '-0.06em', color: tokens.color.text,
-            }}>
-              Every message the school sends, in one place.
-            </h2>
-            <p style={{ margin: '12px 0 0', color: tokens.color.muted, fontSize: 14, lineHeight: 1.7, maxWidth: 560 }}>
-              Preview fee reminders and attendance alerts, compose custom messages
-              for any group, and diagnose delivery failures — without leaving this page.
-            </p>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 18 }}>
-              <Badge tone="slate">{stats.total} visible</Badge>
-              <Badge tone="success" dot={statusDot.sent}>{stats.sent} sent</Badge>
-              <Badge tone="warning" dot={statusDot.queued}>{stats.queued} queued</Badge>
-              <Badge tone="danger"  dot={statusDot.failed}>{stats.failed} failed</Badge>
-            </div>
-          </Card>
-
-          {/* Provider snapshot */}
-          <Card noPad>
-            <CardHeader
-              title="Batch preview"
-              subtitle="See recipients before sending"
-            />
-            <div style={{ padding: 16 }}>
-              {preview ? (
-                <div style={{ display: 'grid', gap: 12 }}>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <Badge tone={preview.provider_ready ? 'success' : 'warning'}>
-                      {preview.provider_ready ? 'Provider ready' : 'Check provider'}
-                    </Badge>
-                    <Badge tone={preview.kind === 'fees' ? 'violet' : 'info'}>
-                      {preview.kind === 'fees' ? 'Fee reminders' : 'Attendance alerts'}
-                    </Badge>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                    {[
-                      { label: 'Recipients', value: preview.recipient_count, color: tokens.color.text },
-                      { label: 'Excluded',   value: preview.excluded_count,  color: tokens.color.amber.text },
-                    ].map(s => (
-                      <div key={s.label} style={{
-                        background: tokens.color.page,
-                        border: `1px solid ${tokens.color.border}`,
-                        borderRadius: tokens.radius.md, padding: '10px 12px',
-                      }}>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: tokens.color.muted, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{s.label}</div>
-                        <div style={{ fontSize: 22, fontWeight: 800, color: s.color, marginTop: 2 }}>{s.value}</div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {preview.provider_warning && (
-                    <div style={{
-                      padding: '10px 12px', borderRadius: tokens.radius.md,
-                      border: `1px solid ${tokens.color.amber.border}`,
-                      background: tokens.color.amber.bg,
-                      color: tokens.color.amber.text,
-                      fontSize: 12.5, fontWeight: 600, lineHeight: 1.5,
-                    }}>
-                      {preview.provider_warning}
-                    </div>
-                  )}
-
-                  {preview.sample_message && (
-                    <div style={{
-                      padding: '10px 12px', borderRadius: tokens.radius.md,
-                      border: `1px solid ${tokens.color.border}`,
-                      background: tokens.color.page,
-                      fontSize: 12.5, lineHeight: 1.6, color: tokens.color.muted,
-                    }}>
-                      <strong style={{ color: tokens.color.text }}>Sample: </strong>
-                      {preview.sample_message}
-                    </div>
-                  )}
-
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <Btn size="sm" variant="ghost" onClick={() => setPreview(null)}>Dismiss</Btn>
-                    <Btn
-                      size="sm"
-                      variant="danger"
-                      disabled={busy === preview.kind || preview.recipient_count === 0 || !preview.provider_ready}
-                      onClick={() => trigger(preview.kind)}
-                    >
-                      {busy === preview.kind ? 'Sending…' : `Send to ${preview.recipient_count}`}
-                    </Btn>
-                  </div>
-
-                  {preview.recipients?.length > 0 && (
-                    <div style={{
-                      borderTop: `1px solid ${tokens.color.border}`,
-                      paddingTop: 10, maxHeight: 200, overflowY: 'auto',
-                      display: 'grid', gap: 6,
-                    }}>
-                      {preview.recipients.slice(0, 10).map(r => (
-                        <div key={`${r.student_id}-${r.phone}`} style={{
-                          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                          gap: 8, padding: '7px 10px',
-                          borderRadius: tokens.radius.md,
-                          background: tokens.color.surface,
-                          border: `1px solid ${tokens.color.border}`,
-                        }}>
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: 12.5, fontWeight: 700, color: tokens.color.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {r.student_name}
-                            </div>
-                            <div style={{ fontSize: 11.5, color: tokens.color.muted }}>{r.phone}</div>
-                          </div>
-                          <Badge tone="slate">Target</Badge>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div style={{ textAlign: 'center', padding: '28px 0', color: tokens.color.muted }}>
-                  <svg width="28" height="28" fill="none" stroke="currentColor" viewBox="0 0 24 24" style={{ opacity: 0.3, display: 'block', margin: '0 auto 10px' }}>
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="M8 10h8m-8 4h5m1 8l-3-3H5a2 2 0 01-2-2V5a2 2 0 012-2h14a2 2 0 012 2v12a2 2 0 01-2 2h-3l-3 3z" />
-                  </svg>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: tokens.color.text, marginBottom: 4 }}>No preview loaded</div>
-                  <div style={{ fontSize: 12, lineHeight: 1.55 }}>Run a preview to see recipients and a sample message before sending.</div>
-                </div>
-              )}
-            </div>
-          </Card>
-        </div>
-
-        {/* ── Custom Message Composer ── */}
-        <Card noPad style={{ marginBottom: 14, flexShrink: 0 }}>
-          <CardHeader
-            title="Custom message"
-            subtitle="Send a free-form message to any group — every send is logged below"
-          />
-          <div style={{ padding: 20 }}>
-            <CustomMessageComposer onSent={load} />
-          </div>
-        </Card>
-
-        {/* ── Delivery log ── */}
-        <DeliveryLog
-          rows={rows}
-          loading={loading}
-          filters={filters}
-          setFilters={setFilters}
-          activeFilterCount={activeFilterCount}
-          busy={busy}
-          onRetry={retryNotification}
-          selectStyle={selectStyle}
+      <div className="notif-wrap">
+        <PageHeader
+          title="Notifications"
+          subtitle="Chronological WhatsApp and SMS delivery records."
+          actions={(
+            <>
+            <StatChip label="Total" value={stats.total} />
+            <StatChip label="Sent" value={stats.sent} tone="success" />
+            <StatChip label="Queued" value={stats.queued} tone="info" />
+            <StatChip label="Failed" value={stats.failed} tone="danger" />
+            <Btn variant="primary" onClick={() => setSendOpen(true)}>Send</Btn>
+            </>
+          )}
         />
 
+        <div className="card notif-log-card">
+          <div className="notif-tabs-row">
+            <nav className="notif-tabs" aria-label="Notification status">
+              {statusTabs.map(tab => (
+                <button
+                  key={tab.value || 'all'}
+                  type="button"
+                  className={`notif-tab ${filters.status === tab.value ? 'is-active' : ''}`}
+                  onClick={() => updateFilters(f => ({ ...f, status: tab.value }))}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </nav>
+            <div className="notif-filter-control">
+              <IconButton label="Filter" active={filterOpen || activeFilterCount > 0} onClick={() => setFilterOpen(v => !v)}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 6h18M7 12h10M10 18h4" /></svg>
+              </IconButton>
+              <FilterSheet open={filterOpen} filters={filters} setFilters={updateFilters} onClose={() => setFilterOpen(false)} />
+            </div>
+          </div>
+
+          <main className="notif-feed">
+            {loading ? (
+              Array.from({ length: 8 }).map((_, i) => (
+                <div className="notif-feed-item" key={i}>
+                  <div className="notif-feed-main">
+                    <Skeleton height="14px" width="220px" />
+                    <Skeleton height="16px" width="160px" />
+                    <Skeleton height="13px" width="80%" />
+                  </div>
+                  <Skeleton height="34px" width="112px" />
+                </div>
+              ))
+            ) : rows.length === 0 ? (
+              <EmptyState title="No notifications yet" description="Delivery records appear here once messages are queued." />
+            ) : (
+              Object.entries(groups).map(([label, items]) => (
+                <section className="notif-day-group" key={label}>
+                  <div className="notif-day-label">{label}</div>
+                  {items.map(row => <FeedItem key={row.id} row={row} busy={busy} onRetry={retryNotification} />)}
+                </section>
+              ))
+            )}
+          </main>
+
+          {!loading && (page > 1 || hasMore) && (
+            <div className="notif-pagination">
+              <Btn disabled={page === 1} onClick={() => setPage(p => Math.max(1, p - 1))}>
+                Previous
+              </Btn>
+              <span>Page {page}</span>
+              <Btn disabled={!hasMore} onClick={() => setPage(p => p + 1)}>
+                Next
+              </Btn>
+            </div>
+          )}
+        </div>
       </div>
+
+      <SendOverlay open={sendOpen} onClose={() => setSendOpen(false)} onSent={afterSend} />
     </div>
   )
 }

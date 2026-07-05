@@ -4,7 +4,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
 import { SpeedInsights } from '@vercel/speed-insights/react'
 import { getRole, getToken, getTokenExpiry, normalizeAuthUser, setAuthUser, setToken } from './services/auth'
-import { authAPI, warmCurrentYearCache, yearendAPI } from './services/api'
+import { authAPI } from './services/api'
 import ErrorBoundary from './components/ErrorBoundary'
 import SessionExpiredModal from './components/SessionExpiredModal'
 import Login from './pages/Login'
@@ -73,13 +73,9 @@ function AuthHydrator() {
   useEffect(() => {
     const hydrateSession = () => {
       if (!getToken()) return
-      Promise.all([
-        authAPI.me(),
-        yearendAPI.getCurrentYear().catch(() => null),
-      ])
-        .then(([meRes, yearRes]) => {
+      authAPI.me()
+        .then(meRes => {
           setAuthUser(normalizeAuthUser(meRes.data))
-          if (yearRes?.data?.id) warmCurrentYearCache(yearRes.data.id)
         })
         .catch(() => {})
     }
