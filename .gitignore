@@ -29,6 +29,7 @@ backups/runtime/
 
 # AI / tooling files
 .cursorrules
+.codex/
 .mcp.json
 .opencodex.json
 .windsurfrules
