@@ -435,16 +435,36 @@ def get_dashboard_stats(db: Session, academic_year_id: Optional[int] = None) -> 
     )
     defaulter_count = sum(1 for row in defaulter_rows if Decimal(str(row.balance)) > 0)
 
-    recent_payment_query = db.query(FeePayment).join(StudentFee, StudentFee.id == FeePayment.student_fee_id)
+    # Group by receipt_number: a single payment session can be split across
+    # multiple FeePayment rows (one per fee head, via allocate_payment's
+    # proportional split), all sharing one receipt_number. Without grouping,
+    # one ₹6,000 payment split into 3 fee heads showed as 3 separate entries
+    # with partial amounts instead of one ₹6,000 entry.
+    recent_payment_query = (
+        db.query(
+            FeePayment.receipt_number.label("receipt_number"),
+            func.sum(FeePayment.amount_paid).label("amount"),
+            func.max(FeePayment.payment_date).label("payment_date"),
+            func.max(FeePayment.mode).label("mode"),
+            func.max(FeePayment.id).label("last_id"),
+        )
+        .join(StudentFee, StudentFee.id == FeePayment.student_fee_id)
+    )
     if current_year_id:
         recent_payment_query = recent_payment_query.join(Enrollment, Enrollment.id == StudentFee.enrollment_id).filter(
             Enrollment.academic_year_id == current_year_id
         )
-    recent_payments = recent_payment_query.order_by(FeePayment.payment_date.desc()).limit(5).all()
+    recent_payments = (
+        recent_payment_query
+        .group_by(FeePayment.receipt_number)
+        .order_by(func.max(FeePayment.payment_date).desc(), func.max(FeePayment.id).desc())
+        .limit(5)
+        .all()
+    )
     recent_students = (
         db.query(Student)
         .filter(Student.status == StudentStatusEnum.Active)
-        .order_by(Student.created_at.desc())
+        .order_by(Student.created_at.desc(), Student.id.desc())
         .limit(5)
         .all()
     )
@@ -505,14 +525,19 @@ def get_dashboard_stats(db: Session, academic_year_id: Optional[int] = None) -> 
         "recent_payments": [
             {
                 "receipt_number": p.receipt_number,
-                "amount":         float(p.amount_paid),
+                "amount":         float(p.amount),
                 "date":           str(p.payment_date),
                 "mode":           p.mode,
             }
             for p in recent_payments
         ],
         "recent_students": [
-            {"student_id": s.id, "name": s.name_en, "class_id": s.class_id}
+            {
+                "student_id": s.id,
+                "name": s.name_en,
+                "class_id": s.class_id,
+                "date": s.created_at.strftime("%Y-%m-%d") if s.created_at else "Recently"
+            }
             for s in recent_students
         ],
         "class_counts": class_counts,

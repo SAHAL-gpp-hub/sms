@@ -4,10 +4,9 @@ import { useQuery } from '@tanstack/react-query'
 import { adminAPI, attendanceAPI, formatINR, marksAPI, setupAPI, analyticsAPI } from '../services/api'
 import { getAuthUser } from '../services/auth'
 import { EmptyState, MetricCard, SectionPanel, Skeleton } from '../components/UI'
-import OnboardingEmptyState from '../components/OnboardingEmptyState'
 import { useAcademicYear } from '../contexts/academicYearContext'
 import TodayAttendanceSummary from '../components/TodayAttendanceSummary'
-import { ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts'
+// recharts removed — replaced by CSS-only progress bars
 
 
 // Academic order: Nursery → LKG → UKG → Class 1 → Class 2 ... → Class 10
@@ -495,8 +494,8 @@ export default function Dashboard() {
   const authUser = getAuthUser()
   const isTeacher = authUser?.role === 'teacher'
   const { selectedYearId, selectedYear } = useAcademicYear()
-  const [selectedAttendanceClass, setSelectedAttendanceClass] = useState('All Classes')
   const [selectedExamName, setSelectedExamName] = useState(null)
+  const [classAttendancePeriod, setClassAttendancePeriod] = useState('today')
 
   // 1. Fetch main dashboard stats
   const statsQuery = useQuery({
@@ -624,50 +623,8 @@ export default function Dashboard() {
   })
 
 
-  const attendanceTrendsQuery = useQuery({
-    queryKey: ['dashboard-attendance-trends', selectedYearId, selectedAttendanceClass],
-    enabled: !isTeacher && Boolean(selectedYearId),
-    queryFn: async () => {
-      const params = {}
-      if (selectedAttendanceClass !== 'All Classes') {
-        // Strip "Class " prefix so "Class 5" → "5" which matches Class.name in DB
-        params.class_name = selectedAttendanceClass.replace(/^Class\s+/i, '')
-      }
-      const r = await analyticsAPI.attendanceTrends(params)
-      return r.data || []
-    },
-    staleTime: 60_000,
-  })
-
-  // Map API response to chart format with explicit coverage so 100% among
-  // marked records does not look like whole-school 100% attendance.
-  const realAttendanceTrends = useMemo(() => {
-    if (!attendanceTrendsQuery.data || attendanceTrendsQuery.data.length === 0) return []
-    return attendanceTrendsQuery.data.map(item => {
-      const d = new Date(item.date + 'T00:00:00')
-      const dayLabel = d.toLocaleDateString('en-IN', { weekday: 'short' })
-      const dateLabel = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
-      return {
-        name: `${dayLabel} (${dateLabel})`,
-        attendancePct: item.attendance_pct,
-        coveragePct: item.coverage_pct,
-        markedCount: item.marked_count ?? 0,
-        presentCount: item.present_count ?? 0,
-        enrolledCount: item.enrolled_count ?? 0,
-      }
-    })
-  }, [attendanceTrendsQuery.data])
-
-  const latestAttendanceTrend = useMemo(() => {
-    if (!realAttendanceTrends.length) return null
-    return realAttendanceTrends[realAttendanceTrends.length - 1]
-  }, [realAttendanceTrends])
-
-  // 7. Compute academically sorted filter states for Attendance
-  const attendanceClassesList = useMemo(() => {
-    // class_counts now has one entry per class name (sections merged by backend).
-    // class_name values are raw DB names: "nursery", "1", "lkg" etc.
-    // Prefix numeric names with "Class " for display; keep nursery/lkg/ukg as-is humanized.
+  // 7. Compute class list for attendance widget (academically sorted)
+  const attendanceClassNames = useMemo(() => {
     const names = (stats?.class_counts || []).map(c => {
       const n = c.class_name
       if (/^\d+$/.test(n)) return `Class ${n}`
@@ -677,52 +634,78 @@ export default function Dashboard() {
       if (low === 'ukg') return 'UKG'
       return n
     })
-    const sorted = sortClasses(names, c => c)
-    return ['All Classes', ...sorted]
+    return sortClasses(names, c => c)
   }, [stats])
 
+  // 8. Fetch per-class attendance trends (parallel, one per class)
+  const classAttendanceQuery = useQuery({
+    queryKey: ['dashboard-class-attendance', selectedYearId, attendanceClassNames],
+    enabled: !isTeacher && Boolean(selectedYearId) && attendanceClassNames.length > 0,
+    queryFn: async () => {
+      const results = await Promise.all(
+        attendanceClassNames.map(async (displayName) => {
+          // Strip display prefix to get raw DB class name
+          const rawName = displayName.replace(/^Class\s+/i, '').toLowerCase()
+          try {
+            const r = await analyticsAPI.attendanceTrends({ class_name: rawName })
+            const days = r.data || []
+            return { displayName, days }
+          } catch {
+            return { displayName, days: [] }
+          }
+        })
+      )
+      return results
+    },
+    staleTime: 2 * 60_000,
+  })
 
-  const classFilteredStats = useMemo(() => {
-    if (latestAttendanceTrend?.enrolledCount > 0) {
-      const marked = latestAttendanceTrend.markedCount ?? 0
-      const present = latestAttendanceTrend.presentCount ?? 0
-      const absent = Math.max(marked - present, 0)
-      const notMarked = Math.max((latestAttendanceTrend.enrolledCount ?? 0) - marked, 0)
-      return {
-        present,
-        absent,
-        not_marked: notMarked,
-        total: latestAttendanceTrend.enrolledCount ?? 0,
+  // Compute per-class attendance % for the selected period
+  const classAttendanceRows = useMemo(() => {
+    const raw = classAttendanceQuery.data || []
+    return raw.map(({ displayName, days }) => {
+      let pct = null
+      if (days.length > 0) {
+        if (classAttendancePeriod === 'today') {
+          // Last day in the 7-day window
+          const today = days[days.length - 1]
+          pct = today?.attendance_pct ?? null
+        } else if (classAttendancePeriod === 'yesterday') {
+          const yesterday = days[days.length - 2]
+          pct = yesterday?.attendance_pct ?? null
+        } else if (classAttendancePeriod === 'last7') {
+          const valid = days.filter(d => d.attendance_pct != null)
+          pct = valid.length > 0
+            ? Math.round(valid.reduce((s, d) => s + d.attendance_pct, 0) / valid.length * 10) / 10
+            : null
+        }
       }
-    }
+      const color = pct == null ? '#94a3b8'
+        : pct >= 90 ? '#10b981'
+        : pct >= 75 ? '#3b82f6'
+        : pct >= 60 ? '#f59e0b'
+        : '#ef4444'
+      return { name: displayName, pct, color }
+    })
+  }, [classAttendanceQuery.data, classAttendancePeriod])
 
-    if (selectedAttendanceClass === 'All Classes' || !stats) {
-      return {
-        present: stats?.attendance_summary?.present ?? 0,
-        absent: stats?.attendance_summary?.absent ?? 0,
-        not_marked: stats?.attendance_summary?.not_marked ?? 0,
-        total: stats?.attendance_summary?.total ?? 0,
-      }
-    }
-    // Use the real attendance_summary (school-wide) — per-class breakdown
-    // is not available from the summary endpoint; show school total when a
-    // class filter is active (the bar chart is already scoped per-class)
+  // School-wide attendance from stats
+  const schoolAttendanceSummary = useMemo(() => {
+    const s = stats?.attendance_summary
     return {
-      present: stats?.attendance_summary?.present ?? 0,
-      absent: stats?.attendance_summary?.absent ?? 0,
-      not_marked: stats?.attendance_summary?.not_marked ?? 0,
-      total: stats?.attendance_summary?.total ?? 0,
+      present: s?.present ?? 0,
+      total: s?.total ?? 0,
+      pct: s?.total > 0 ? Math.round((s.present / s.total) * 1000) / 10 : 0,
     }
-  }, [latestAttendanceTrend, selectedAttendanceClass, stats])
+  }, [stats])
 
-  // Donut chart cell array
-  const donutData = useMemo(() => {
-    return [
-      { name: 'Present', value: classFilteredStats.present, color: '#3b82f6' },
-      { name: 'Absent', value: classFilteredStats.absent, color: '#ef4444' },
-      { name: 'Not Marked', value: classFilteredStats.not_marked, color: '#94a3b8' },
-    ]
-  }, [classFilteredStats])
+  // Best and lowest class from classAttendanceRows
+  const { bestClass, lowestClass } = useMemo(() => {
+    const withData = classAttendanceRows.filter(r => r.pct != null)
+    if (withData.length === 0) return { bestClass: null, lowestClass: null }
+    const sorted = [...withData].sort((a, b) => b.pct - a.pct)
+    return { bestClass: sorted[0], lowestClass: sorted[sorted.length - 1] }
+  }, [classAttendanceRows])
 
 
   if (isTeacher) return <TeacherDashboard today={today} />
@@ -743,7 +726,7 @@ export default function Dashboard() {
     return formatINR(amt)
   }
 
-  const collectedVal = stats?.fees_this_month ?? 0
+  const collectedVal = stats?.fees_this_year ?? 0
 
   // 8 quick actions list (large SVGs width/height=28)
   const quickActionsList = [
@@ -839,30 +822,53 @@ export default function Dashboard() {
   return (
     <div className="page-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       
-      {/* 1. Top KPI Row */}
-      <div className="premium-kpi-grid">
-        
-        {/* KPI 1: Total Students */}
-        <div className="premium-kpi-card">
+      {/* 1. Top KPI Row — 3 cards */}
+      <div className="premium-kpi-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+
+        {/* KPI 1: Students Attendance */}
+        <div className="premium-kpi-card" style={{ justifyContent: 'space-between' }}>
           <div className="premium-kpi-card-header">
-            <div className="premium-kpi-icon-wrapper purple">
-              <Icons.students />
-            </div>
-            <span className="premium-trend-badge up">
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                <path d="M5 15l7-7 7 7" strokeLinecap="round" strokeLinejoin="round"/>
+            <div className="premium-kpi-icon-wrapper" style={{ background: '#f0fdf4', color: '#10b981' }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
+                <path d="M6 12v5c0 2 2 3 6 3s6-1 6-3v-5"/>
               </svg>
-              +4.2%
-            </span>
+            </div>
+            {loading ? null : (
+              <span className={`premium-trend-badge ${schoolAttendanceSummary.pct >= 85 ? 'up' : 'down'}`}>
+                {schoolAttendanceSummary.pct}%
+              </span>
+            )}
           </div>
-          <div className="premium-kpi-body">
-            <span className="premium-kpi-number">
-              {loading ? "..." : (stats?.total_students ?? 1284).toLocaleString()}
-            </span>
-            <span className="premium-kpi-label">Total Students</span>
+          <div className="premium-kpi-body" style={{ gap: 6 }}>
+            <span className="premium-kpi-label" style={{ fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Students Attendance</span>
+            {loading ? (
+              <div style={{ height: 8, background: '#f1f5f9', borderRadius: 9999, marginTop: 4 }} />
+            ) : (
+              <>
+                {/* Progress bar */}
+                <div className="att-kpi-bar-track">
+                  <div
+                    className="att-kpi-bar-fill"
+                    style={{
+                      width: `${schoolAttendanceSummary.total > 0 ? (schoolAttendanceSummary.present / schoolAttendanceSummary.total) * 100 : 0}%`,
+                      background: schoolAttendanceSummary.pct >= 85 ? '#10b981' : schoolAttendanceSummary.pct >= 70 ? '#3b82f6' : '#f59e0b',
+                    }}
+                  />
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                    {schoolAttendanceSummary.present.toLocaleString()} / {schoolAttendanceSummary.total.toLocaleString()} Students
+                  </span>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: schoolAttendanceSummary.pct >= 85 ? '#10b981' : schoolAttendanceSummary.pct >= 70 ? '#3b82f6' : '#f59e0b' }}>
+                    {schoolAttendanceSummary.pct}% Present
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         </div>
- 
+
         {/* KPI 2: Total Teachers */}
         <div className="premium-kpi-card">
           <div className="premium-kpi-card-header">
@@ -883,7 +889,7 @@ export default function Dashboard() {
             <span className="premium-kpi-label">Total Teachers</span>
           </div>
         </div>
- 
+
         {/* KPI 3: Fees Collected */}
         <div className="premium-kpi-card">
           <div className="premium-kpi-card-header">
@@ -904,239 +910,156 @@ export default function Dashboard() {
             <span className="premium-kpi-label">Fees Collected</span>
           </div>
         </div>
- 
-        {/* KPI 4: Avg. Marks */}
-        <div className="premium-kpi-card">
-          <div className="premium-kpi-card-header">
-            <div className="premium-kpi-icon-wrapper orange">
-              <Icons.marks />
-            </div>
-            <span className="premium-trend-badge down">
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                <path d="M19 9l-7 7-7-7" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-              -1.2%
-            </span>
-          </div>
-          <div className="premium-kpi-body">
-            <span className="premium-kpi-number">{realAvgMarks}</span>
-            <span className="premium-kpi-label">Avg. Marks</span>
-          </div>
-        </div>
- 
+
       </div>
  
       {/* 2. Interactive Analytics Row */}
       <div className="premium-dashboard-row">
-        
-        {/* Attendance Overview Card */}
-        <div className="premium-card" style={{ display: 'flex', flexDirection: 'column' }}>
-          <div className="premium-card-header" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 10, marginBottom: 14 }}>
-            <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <h2 className="premium-card-title">Attendance Overview</h2>
-                <p className="premium-card-subtitle">Real records · {selectedAttendanceClass}</p>
-              </div>
-            </div>
-            
-            {/* Tabs for filtering classes */}
-            <div className="class-selector-tabs" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 4px', width: '100%', marginTop: 2 }}>
-              {attendanceClassesList.map(name => (
-                <button 
-                  key={name} 
-                  className={`class-selector-tab ${selectedAttendanceClass === name ? 'active' : ''}`}
-                  onClick={() => setSelectedAttendanceClass(name)}
-                >
-                  {name}
-                </button>
-              ))}
-            </div>
-          </div>
- 
-          <div className="attendance-charts-container" style={{ marginTop: 6, gap: 16 }}>
-            
-            {/* Donut Chart with Legend Pills (Chart Sub-card for separation) */}
-            <div className="chart-sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 14, background: '#f8fafc', border: '1px solid var(--border-default)', borderRadius: 12 }}>
-              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Today's Distribution</span>
-              <div style={{ position: 'relative', width: 140, height: 140, margin: '0 auto' }}>
-                <PieChart width={140} height={140}>
-                  <Pie
-                    data={donutData}
-                    cx={70}
-                    cy={70}
-                    innerRadius={45}
-                    outerRadius={65}
-                    paddingAngle={3}
-                    dataKey="value"
-                    strokeWidth={0}
-                  >
-                    {donutData.map((entry, idx) => (
-                      <Cell key={`cell-${idx}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                </PieChart>
-                
-                {/* Center Percentage Display */}
-                <div style={{
-                  position: 'absolute',
-                  inset: 0,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  pointerEvents: 'none'
-                }}>
-                  <span style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)' }}>
-                    {classFilteredStats.total > 0 
-                      ? `${Math.round((classFilteredStats.present / classFilteredStats.total) * 100)}%` 
-                      : '0%'}
-                  </span>
-                  <span style={{ fontSize: 9, fontWeight: 700, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    Present
-                  </span>
-                </div>
-              </div>
- 
-              {/* Attendance Breakdown Pills */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div className="attendance-pill present" style={{ padding: '6px 10px', borderRadius: 8, fontSize: 12 }}>
-                  <span><span className="attendance-dot present"></span>Present</span>
-                  <span className="attendance-pill-value">{classFilteredStats.present.toLocaleString()}</span>
-                </div>
-                <div className="attendance-pill absent" style={{ padding: '6px 10px', borderRadius: 8, fontSize: 12 }}>
-                  <span><span className="attendance-dot absent"></span>Absent</span>
-                  <span className="attendance-pill-value">{classFilteredStats.absent.toLocaleString()}</span>
-                </div>
-                <div className="attendance-pill not-marked" style={{ padding: '6px 10px', borderRadius: 8, fontSize: 12 }}>
-                  <span><span className="attendance-dot not-marked"></span>Not Marked</span>
-                  <span className="attendance-pill-value">{classFilteredStats.not_marked.toLocaleString()}</span>
-                </div>
-              </div>
-            </div>
- 
-            {/* Weekly Attendance Bar Chart (Chart Sub-card for separation) */}
-            <div className="chart-sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 14, background: '#f8fafc', border: '1px solid var(--border-default)', borderRadius: 12, flexGrow: 1 }}>
-              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Attendance vs Marking Coverage (%)</span>
-              <div style={{ width: '100%', height: '100%', minHeight: 210 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={realAttendanceTrends} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
-                    <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" vertical={false} />
-                    <XAxis 
-                      dataKey="name" 
-                      axisLine={false} 
-                      tickLine={false}
-                      tick={{ fill: 'var(--text-tertiary)', fontSize: 10, fontWeight: 500 }}
-                    />
-                    <YAxis 
-                      axisLine={false} 
-                      tickLine={false}
-                      tick={{ fill: 'var(--text-tertiary)', fontSize: 10 }}
-                      domain={[0, 100]}
-                    />
-                    <Tooltip 
-                      cursor={{ fill: 'rgba(0,0,0,0.02)' }}
-                      formatter={(value, key) => {
-                        if (value == null) {
-                          return ['Not marked', key === 'attendancePct' ? 'Attendance % (of marked)' : 'Coverage % (of enrolled)']
-                        }
-                        return [
-                          `${Number(value).toFixed(1)}%`,
-                          key === 'attendancePct' ? 'Attendance % (of marked)' : 'Coverage % (of enrolled)'
-                        ]
-                      }}
-                      labelFormatter={(label, payload) => {
-                        const row = payload?.[0]?.payload
-                        if (!row) return label
-                        return `${label} - Marked ${row.markedCount}/${row.enrolledCount}`
-                      }}
-                      contentStyle={{ borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 11, boxShadow: '0 2px 4px rgba(0,0,0,0.02)' }}
-                    />
-                    <Bar dataKey="attendancePct" fill="#3b82f6" radius={[4, 4, 0, 0]} barSize={10} name="Attendance % (marked)" />
-                    <Bar dataKey="coveragePct" fill="#94a3b8" radius={[4, 4, 0, 0]} barSize={10} name="Coverage % (enrolled)" />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-              <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
-                Blue shows present rate among marked students. Gray shows how much of enrollment was marked.
-              </span>
-            </div>
- 
-          </div>
-        </div>
- 
-        {/* Class Performance Card */}
+
+        {/* Today's Attendance Performance Card */}
         <div className="premium-card" style={{ display: 'flex', flexDirection: 'column' }}>
           <div className="premium-card-header" style={{ marginBottom: 12 }}>
             <div>
-              <h2 className="premium-card-title">Class Performance</h2>
-              <p className="premium-card-subtitle" style={{ fontSize: 12 }}>
-                {activeExamName || 'Select Exam'}
+              <h2 className="premium-card-title">Today's Attendance Performance</h2>
+              <p className="premium-card-subtitle">
+                {classAttendancePeriod === 'today' ? 'Today · Per class' :
+                 classAttendancePeriod === 'yesterday' ? 'Yesterday · Per class' :
+                 classAttendancePeriod === 'last7' ? 'Last 7 days average' : 'Live'}
               </p>
             </div>
             <select
               className="input"
               style={{ width: 'auto', fontSize: 12, padding: '4px 8px', height: 'auto', minHeight: 'auto' }}
-              value={activeExamName || ''}
-              onChange={(e) => setSelectedExamName(e.target.value)}
+              value={classAttendancePeriod}
+              onChange={e => setClassAttendancePeriod(e.target.value)}
             >
-              {examNames.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
+              <option value="today">Today</option>
+              <option value="yesterday">Yesterday</option>
+              <option value="last7">Last 7 Days</option>
             </select>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', flexGrow: 1 }}>
-            {/* Scrollable container for class list */}
-                <div
-                  style={{
-                    flex: 1,
-                    minHeight: 0,
-                    overflowY: 'auto',
-                    paddingRight: 4,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 10
-                  }}
-                >
-              {classPerfQuery.isLoading ? (
+            {/* Scrollable class list */}
+            <div style={{ maxHeight: '280px', overflowY: 'auto', paddingRight: 4, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {classAttendanceQuery.isLoading ? (
                 [1,2,3,4,5].map(i => <div key={i} style={{ height: 18, background: '#f1f5f9', borderRadius: 4 }} />)
-              ) : combinedPerformance.length === 0 ? (
-                <EmptyState icon={ICONS.marks} title="No marks entered" description={activeExamName ? `No results for ${activeExamName} yet.` : 'Select an exam above.'} />
+              ) : classAttendanceRows.length === 0 ? (
+                <EmptyState icon={ICONS.clock} title="No attendance data" description="Mark attendance to see class-wise performance." />
               ) : (
-                combinedPerformance.map((row) => (
+                classAttendanceRows.map(row => (
                   <div key={row.name} className="class-perf-row" style={{ margin: 0 }}>
                     <span className="class-perf-name" style={{ fontSize: 13, width: 70 }}>{row.name}</span>
-                    <div className="class-perf-bar-wrapper" style={{ height: 6 }}>
-                      <div className="class-perf-bar-fill" style={{ width: `${row.value}%`, backgroundColor: row.color }} />
+                    <div className="class-perf-bar-wrapper" style={{ height: 7 }}>
+                      <div
+                        className="class-perf-bar-fill"
+                        style={{
+                          width: row.pct != null ? `${row.pct}%` : '0%',
+                          backgroundColor: row.color,
+                        }}
+                      />
                     </div>
-                    <span className="class-perf-value" style={{ fontSize: 12.5, width: 35 }}>{row.value}%</span>
+                    <span className="class-perf-value" style={{ fontSize: 12.5, width: 40, color: row.pct != null ? row.color : 'var(--text-tertiary)' }}>
+                      {row.pct != null ? `${row.pct}%` : '—'}
+                    </span>
                   </div>
                 ))
               )}
             </div>
- 
-            <div className="perf-callouts" style={{ marginTop: 14, gap: 10 }}>
-              <div className="perf-callout-box purple" style={{ padding: 10, borderRadius: 10 }}>
-                <span className="perf-callout-value" style={{ fontSize: 18 }}>{realAvgMarks}</span>
-                <span className="perf-callout-label" style={{ fontSize: 10 }}>School Average</span>
+
+            {/* Summary callouts */}
+            <div className="perf-callouts" style={{ marginTop: 14, gap: 10, gridTemplateColumns: 'repeat(3, 1fr)' }}>
+              <div className="perf-callout-box" style={{ background: '#eff6ff', color: '#1e40af', padding: 10, borderRadius: 10 }}>
+                <span className="perf-callout-value" style={{ fontSize: 16 }}>
+                  {loading ? '…' : `${schoolAttendanceSummary.pct}%`}
+                </span>
+                <span className="perf-callout-label" style={{ fontSize: 10 }}>Overall</span>
               </div>
               <div className="perf-callout-box green" style={{ padding: 10, borderRadius: 10 }}>
-                <span className="perf-callout-value" style={{ fontSize: 18 }}>{topPerformerClass.name}</span>
-                <span className="perf-callout-label" style={{ fontSize: 10 }}>Top Performer</span>
+                <span className="perf-callout-value" style={{ fontSize: 14, lineHeight: 1.2 }}>
+                  {classAttendanceQuery.isLoading ? '…' : (bestClass?.name ?? '—')}
+                </span>
+                <span className="perf-callout-label" style={{ fontSize: 10 }}>
+                  Best {bestClass?.pct != null ? `· ${bestClass.pct}%` : ''}
+                </span>
+              </div>
+              <div className="perf-callout-box" style={{ background: '#fef2f2', color: '#991b1b', padding: 10, borderRadius: 10 }}>
+                <span className="perf-callout-value" style={{ fontSize: 14, lineHeight: 1.2 }}>
+                  {classAttendanceQuery.isLoading ? '…' : (lowestClass?.name ?? '—')}
+                </span>
+                <span className="perf-callout-label" style={{ fontSize: 10, opacity: 0.8 }}>
+                  Lowest {lowestClass?.pct != null ? `· ${lowestClass.pct}%` : ''}
+                </span>
               </div>
             </div>
           </div>
         </div>
- 
+
+        {/* Recent Activity Feed */}
+        <div className="premium-card" style={{ display: 'flex', flexDirection: 'column' }}>
+          <div className="premium-card-header" style={{ marginBottom: 12 }}>
+            <div>
+              <h2 className="premium-card-title">Recent Activity</h2>
+              <p className="premium-card-subtitle">Payments &amp; new admissions</p>
+            </div>
+            <div style={{
+              width: 8, height: 8, borderRadius: '50%', background: '#10b981',
+              boxShadow: '0 0 0 3px #dcfce7',
+            }} />
+          </div>
+          <div style={{ maxHeight: '280px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {loading ? (
+              [1,2,3,4,5,6].map(i => (
+                <div key={i} style={{ height: 52, background: '#f8fafc', borderRadius: 8, marginBottom: 4 }} />
+              ))
+            ) : [
+              ...(stats?.recent_payments || []).map(p => ({ type: 'payment', ...p })),
+              ...(stats?.recent_students || []).map(s => ({ type: 'student', ...s })),
+            ].length === 0 ? (
+              <EmptyState icon={ICONS.clock} title="No recent activity" description="Activity appears as fees are collected and students are enrolled." />
+            ) : (
+              [
+                ...(stats?.recent_payments || []).map(p => ({ type: 'payment', ...p })),
+                ...(stats?.recent_students || []).map(s => ({ type: 'student', ...s })),
+              ].map((item, idx) => (
+                <div key={idx} className="activity-item">
+                  <div className={`activity-item-icon ${item.type === 'payment' ? 'green' : 'purple'}`}>
+                    {item.type === 'payment' ? (
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="2" y="4" width="20" height="16" rx="2" ry="2"/>
+                        <line x1="2" y1="10" x2="22" y2="10"/>
+                      </svg>
+                    ) : (
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
+                        <path d="M6 12v5c0 2 2 3 6 3s6-1 6-3v-5"/>
+                      </svg>
+                    )}
+                  </div>
+                  <div className="activity-item-body">
+                    <span className="activity-item-action">
+                      {item.type === 'payment'
+                        ? <><strong>{formatINR(item.amount)}</strong> received · {item.mode || 'Payment'}</>
+                        : <>New student: <strong>{item.name}</strong></>}
+                    </span>
+                    <span className="activity-item-time">
+                      {item.type === 'payment' ? item.date : (item.date || 'Recently enrolled')}
+                    </span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
       </div>
- 
-      {/* 3. Quick Actions Grid */}
+
+      {/* 3. Quick Actions */}
       <div className="premium-card" style={{ padding: 14 }}>
         <div className="premium-card-header" style={{ marginBottom: 12 }}>
           <h2 className="premium-card-title">Quick Actions</h2>
           <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-tertiary)' }}>{today}</span>
         </div>
- 
         <div className="actions-grid-premium">
           {quickActionsList.map((action) => (
             <Link key={action.label} to={action.to} className="action-card-premium">
@@ -1149,7 +1072,6 @@ export default function Dashboard() {
           ))}
         </div>
       </div>
- 
     </div>
   )
 }
