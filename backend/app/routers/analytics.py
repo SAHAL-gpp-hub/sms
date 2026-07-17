@@ -297,6 +297,22 @@ def attendance_trends(
     return analytics_service.attendance_trends(db, class_name, days=7)
 
 
+@router.get("/attendance-trends-batch")
+def attendance_trends_batch(
+    class_names: list[str] = Query(...),
+    _: CurrentUser = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    """
+    Same shape as /attendance-trends but for multiple classes in one call.
+    Used by the admin dashboard, which previously fired one
+    /attendance-trends request per class in parallel (up to 13 requests).
+
+    Returns: { class_name: [ {date, attendance_pct, ...}, ... ] }
+    """
+    return analytics_service.attendance_trends_batch(db, class_names, days=7)
+
+
 @router.get("/top-students")
 def top_students(
     exam_id: int = Query(...),

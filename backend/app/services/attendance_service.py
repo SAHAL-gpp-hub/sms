@@ -438,8 +438,8 @@ def get_dashboard_stats(db: Session, academic_year_id: Optional[int] = None) -> 
     # Group by receipt_number: a single payment session can be split across
     # multiple FeePayment rows (one per fee head, via allocate_payment's
     # proportional split), all sharing one receipt_number. Without grouping,
-    # one ₹6,000 payment split into 3 fee heads showed as 3 separate entries
-    # with partial amounts instead of one ₹6,000 entry.
+    # a single ₹6,000 payment split into 3 fee heads showed up here as 3
+    # separate entries with partial amounts instead of one ₹6,000 entry.
     recent_payment_query = (
         db.query(
             FeePayment.receipt_number.label("receipt_number"),

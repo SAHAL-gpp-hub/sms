@@ -512,6 +512,18 @@ export const analyticsAPI = {
   classPerformance:   (params) => api.get('/analytics/class-performance', { params }),
   gradeDistribution:  (params) => api.get('/analytics/grade-distribution', { params }),
   attendanceTrends:   (params) => api.get('/analytics/attendance-trends', { params }),
+  // Batched variant — fetches trends for MULTIPLE classes in a single request.
+  // Replaces the dashboard's previous pattern of firing one attendanceTrends()
+  // call per class in parallel (up to 13 requests for 13 classes).
+  // class_names must be sent as repeated query params (class_names=A&class_names=B),
+  // which is what FastAPI's `Query(...)` list param expects — axios's default
+  // params serializer does NOT produce this format for arrays, so we build the
+  // query string manually rather than passing { params: { class_names } }.
+  attendanceTrendsBatch: (classNames) => {
+    const query = new URLSearchParams()
+    classNames.forEach(name => query.append('class_names', name))
+    return api.get(`/analytics/attendance-trends-batch?${query.toString()}`)
+  },
   topStudents:        (params) => api.get('/analytics/top-students', { params }),
   atRiskAttendance:   (params) => api.get('/analytics/at-risk-attendance', { params }),
 }

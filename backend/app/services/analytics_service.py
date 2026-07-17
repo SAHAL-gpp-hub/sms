@@ -279,6 +279,129 @@ def class_performance(db: Session, academic_year_id: int, exam_name: str) -> dic
 # Attendance trends  (SQL GROUP BY — replaces Python row iteration)
 # ─────────────────────────────────────────────────────────────────────────────
 
+def attendance_trends_batch(
+    db: Session,
+    class_names: list[str],
+    days: int = 7,
+) -> dict[str, list[dict]]:
+    """
+    Same output as attendance_trends() but for MULTIPLE classes in one
+    round-trip, keyed by class_name. Replaces the dashboard's previous
+    pattern of firing one analytics_trends() call per class in parallel
+    (13 requests for 13 classes) with a single GROUP BY query.
+
+    Returns: { class_name: [ {date, attendance_pct, marked_count,
+                               present_count, enrolled_count,
+                               coverage_pct, effective_present_pct}, ... ] }
+    """
+    if not class_names:
+        return {}
+
+    today = date.today()
+    start = today - timedelta(days=days - 1)
+
+    current_year = (
+        db.query(AcademicYear.id)
+        .filter(AcademicYear.is_current == True)  # noqa: E712
+        .first()
+    )
+    current_year_id = current_year[0] if current_year else None
+
+    # Resolve class_name -> [class_id, ...] (sections merge into one name)
+    class_rows = (
+        db.query(Class.id, Class.name)
+        .filter(Class.name.in_(class_names))
+        .all()
+    )
+    class_id_to_name = {c.id: c.name for c in class_rows}
+    if not class_id_to_name:
+        return {name: [] for name in class_names}
+
+    class_ids = list(class_id_to_name.keys())
+
+    # One GROUP BY query for daily present/total counts across ALL classes.
+    rows = (
+        db.query(
+            Attendance.class_id.label("class_id"),
+            Attendance.date.label("att_date"),
+            func.count(Attendance.id).label("total"),
+            func.sum(
+                case(
+                    (Attendance.status.in_(list(PRESENT_STATUSES)), 1),
+                    else_=0,
+                )
+            ).label("present"),
+        )
+        .filter(
+            Attendance.class_id.in_(class_ids),
+            Attendance.date >= start,
+            Attendance.date <= today,
+        )
+        .group_by(Attendance.class_id, Attendance.date)
+        .all()
+    )
+
+    # class_name -> date -> {present, total}
+    by_class_date: dict[str, dict[str, dict]] = {name: {} for name in class_id_to_name.values()}
+    for r in rows:
+        name = class_id_to_name.get(r.class_id)
+        if not name:
+            continue
+        bucket = by_class_date[name].setdefault(r.att_date.isoformat(), {"present": 0, "total": 0})
+        bucket["present"] += int(r.present or 0)
+        bucket["total"] += int(r.total or 0)
+
+    # One query for enrolled counts per class (active enrollments, current year)
+    enrolled_q = (
+        db.query(Class.name, func.count(Enrollment.id))
+        .join(Enrollment, Enrollment.class_id == Class.id)
+        .filter(Class.id.in_(class_ids))
+        .filter(Enrollment.status.in_(ACTIVE_ENROLLMENT_STATUSES))
+    )
+    if current_year_id:
+        enrolled_q = enrolled_q.filter(Enrollment.academic_year_id == current_year_id)
+    enrolled_q = enrolled_q.group_by(Class.name)
+    enrolled_by_name: dict[str, int] = {name: int(cnt) for name, cnt in enrolled_q.all()}
+
+    result: dict[str, list[dict]] = {}
+    for name in class_names:
+        enrolled_count = enrolled_by_name.get(name, 0)
+        day_map = by_class_date.get(name, {})
+        out = []
+        for i in range(days):
+            d = (start + timedelta(days=i)).isoformat()
+            bucket = day_map.get(d)
+            if bucket and bucket["total"] > 0:
+                pct: float | None = round((bucket["present"] / bucket["total"]) * 100, 1)
+                marked_count = bucket["total"]
+                present_count = bucket["present"]
+            else:
+                pct = None
+                marked_count = 0
+                present_count = 0
+
+            coverage_pct: float | None = None
+            effective_present_pct: float | None = None
+            if enrolled_count > 0:
+                coverage_pct = round((marked_count / enrolled_count) * 100, 1)
+                effective_present_pct = round((present_count / enrolled_count) * 100, 1)
+
+            out.append(
+                {
+                    "date": d,
+                    "attendance_pct": pct,
+                    "marked_count": marked_count,
+                    "present_count": present_count,
+                    "enrolled_count": enrolled_count,
+                    "coverage_pct": coverage_pct,
+                    "effective_present_pct": effective_present_pct,
+                }
+            )
+        result[name] = out
+
+    return result
+
+
 def attendance_trends(
     db: Session,
     class_name: str | None = None,

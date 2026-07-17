@@ -93,7 +93,28 @@ const Icons = {
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
       <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
     </svg>
-  )
+  ),
+  warning: (props) => (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+      <line x1="12" y1="9" x2="12" y2="13"/>
+      <line x1="12" y1="17" x2="12.01" y2="17"/>
+    </svg>
+  ),
+  errorIcon: (props) => (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <circle cx="12" cy="12" r="10"/>
+      <line x1="12" y1="8" x2="12" y2="12"/>
+      <line x1="12" y1="16" x2="12.01" y2="16"/>
+    </svg>
+  ),
+  infoIcon: (props) => (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <circle cx="12" cy="12" r="10"/>
+      <line x1="12" y1="16" x2="12" y2="12"/>
+      <line x1="12" y1="8" x2="12.01" y2="8"/>
+    </svg>
+  ),
 };
 
 const ICONS = {
@@ -107,106 +128,16 @@ const ICONS = {
   message: <Icons.message />
 };
 
-
-// ── Quick Action groups ────────────────────────────────────────────────────
-
-const ACTION_GROUPS = [
-  {
-    groupLabel: 'Student Ops',
-    actions: [
-      { label: 'Add Student',      to: '/students/new',         color: 'var(--brand-600)', icon: ICONS.students },
-      { label: 'Mark Attendance',  to: '/attendance',           color: '#0f766e',          icon: ICONS.clock },
-      { label: 'Enter Marks',      to: '/marks',                color: '#0891b2',          icon: ICONS.marks },
-    ],
-  },
-  {
-    groupLabel: 'Financial',
-    actions: [
-      { label: 'Fee Structure',    to: '/fees',                 color: 'var(--success-600)', icon: ICONS.fees },
-      { label: 'Fee Defaulters',   to: '/fees/defaulters',      color: 'var(--danger-600)',  icon: ICONS.alert },
-    ],
-  },
-  {
-    groupLabel: 'Reports',
-    actions: [
-      { label: 'Notifications',    to: '/admin/notifications',  color: '#7c3aed', icon: ICONS.report },
-      { label: 'Reports',          to: '/reports',              color: '#b45309', icon: ICONS.report },
-    ],
-  },
-]
-
-const ADMIN_ACTIONS = ACTION_GROUPS.flatMap(g => g.actions)
-
-const ADMIN_WORKFLOWS = [
-  { key: 'today',    label: "Today's Work" },
-  { key: 'students', label: 'Students' },
-  { key: 'fees',     label: 'Fees' },
-  { key: 'marks',    label: 'Marks' },
-  { key: 'reports',  label: 'Reports' },
-  { key: 'yearend',  label: 'Year-End' },
-]
-
-// ── Priority stripe colours ───────────────────────────────────────────────
-
-const SEVERITY_BORDER = {
-  error:   '#ef4444',
-  danger:  '#ef4444',
-  warning: '#f59e0b',
-  info:    '#3b82f6',
+// Severity → icon + colour, so the action queue conveys priority by more
+// than colour alone (accessibility / faster scanning).
+const SEVERITY_META = {
+  error:   { icon: <Icons.errorIcon />,   border: '#ef4444' },
+  danger:  { icon: <Icons.errorIcon />,   border: '#ef4444' },
+  warning: { icon: <Icons.warning />,     border: '#f59e0b' },
+  info:    { icon: <Icons.infoIcon />,    border: '#3b82f6' },
 }
 
-// ── Enrollment bar colour by fill % ──────────────────────────────────────
-
-function enrollmentBarColor(pct) {
-  if (pct >= 90) return '#ef4444'   // near-full / full → red
-  if (pct >= 70) return '#f59e0b'   // filling up → amber
-  return '#14b8a6'                   // normal → teal
-}
-
-// ── Grouped Quick Actions ─────────────────────────────────────────────────
-
-const QuickActionsGrouped = memo(function QuickActionsGrouped() {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {ACTION_GROUPS.map((group, gi) => (
-        <div key={group.groupLabel}>
-          {gi > 0 && (
-            <div style={{
-              height: 1,
-              background: 'var(--border-subtle)',
-              margin: '0 0 16px',
-            }} />
-          )}
-          <div style={{
-            fontSize: 9,
-            fontWeight: 800,
-            letterSpacing: '0.12em',
-            textTransform: 'uppercase',
-            color: 'var(--text-tertiary)',
-            marginBottom: 8,
-          }}>
-            {group.groupLabel}
-          </div>
-          <div className="action-grid">
-            {group.actions.map(action => (
-              <Link
-                key={action.label}
-                to={action.to}
-                className="action-tile"
-                style={{ '--action-color': action.color }}
-              >
-                <span className="action-tile-icon">{action.icon}</span>
-                <span className="action-tile-label">{action.label}</span>
-              </Link>
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-})
-
-// ── Legacy flat action tiles (used for workflow sub-panels) ───────────────
+// ── Legacy flat action tiles (used by the teacher dashboard sub-panels) ───
 
 function ActionTiles({ actions }) {
   return (
@@ -300,6 +231,26 @@ function Hero({ title, copy, today, actions, attendanceSummary }) {
         </div>
       </aside>
     </section>
+  )
+}
+
+// ── Small inline error fallback for a single panel ────────────────────────
+// Used instead of blanking the entire dashboard when one query fails —
+// the rest of the page (which may depend on different queries) still works.
+
+function PanelError({ message = "Couldn't load this section.", onRetry }) {
+  return (
+    <div style={{
+      display: 'flex', alignItems: 'center', gap: 10,
+      padding: '14px 12px', color: '#991b1b', background: '#fef2f2',
+      borderRadius: 10, fontSize: 13, fontWeight: 600,
+    }}>
+      <Icons.errorIcon />
+      <span style={{ flex: 1 }}>{message}</span>
+      {onRetry && (
+        <button className="btn btn-secondary btn-sm" onClick={onRetry}>Retry</button>
+      )}
+    </div>
   )
 }
 
@@ -402,7 +353,9 @@ function TeacherDashboard({ today }) {
 
       <div className="dashboard-grid">
         <SectionPanel title="Today's Attendance" subtitle="Start here before the day gets noisy">
-          {attendanceQuery.isLoading ? (
+          {attendanceQuery.isError ? (
+            <PanelError onRetry={() => attendanceQuery.refetch()} />
+          ) : attendanceQuery.isLoading ? (
             <div style={{ display: 'grid', gap: 12 }}>{[1, 2].map(i => <Skeleton key={i} height="18px" width={`${76 + i * 5}%`} />)}</div>
           ) : classTeacherClassIds.length === 0 ? (
             <EmptyState icon={ICONS.clock} title="No attendance assignment" description="Attendance controls appear after admin assigns you as class teacher." />
@@ -424,7 +377,9 @@ function TeacherDashboard({ today }) {
         </SectionPanel>
 
         <SectionPanel title="Marks Pending" subtitle="Latest exam progress for your assigned subjects">
-          {marksProgressQuery.isLoading ? (
+          {marksProgressQuery.isError ? (
+            <PanelError onRetry={() => marksProgressQuery.refetch()} />
+          ) : marksProgressQuery.isLoading ? (
             <div style={{ display: 'grid', gap: 12 }}>{[1, 2].map(i => <Skeleton key={i} height="18px" width={`${70 + i * 8}%`} />)}</div>
           ) : subjectAssignments.length === 0 ? (
             <EmptyState icon={ICONS.marks} title="No marks assignment" description="Marks entry appears after admin assigns subjects to you." />
@@ -616,7 +571,6 @@ export default function Dashboard() {
   })
 
   const loading = !isTeacher && (statsQuery.isLoading || statsQuery.isFetching)
-  const error   = !isTeacher && statsQuery.isError
 
   const today = new Date().toLocaleDateString('en-IN', {
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
@@ -637,25 +591,22 @@ export default function Dashboard() {
     return sortClasses(names, c => c)
   }, [stats])
 
-  // 8. Fetch per-class attendance trends (parallel, one per class)
+  // 8. Fetch per-class attendance trends — ONE batched request for all
+  // classes instead of firing one analyticsAPI.attendanceTrends() call per
+  // class in parallel (was up to 13 requests for 13 classes).
   const classAttendanceQuery = useQuery({
-    queryKey: ['dashboard-class-attendance', selectedYearId, attendanceClassNames],
+    queryKey: ['dashboard-class-attendance-batch', selectedYearId, attendanceClassNames],
     enabled: !isTeacher && Boolean(selectedYearId) && attendanceClassNames.length > 0,
     queryFn: async () => {
-      const results = await Promise.all(
-        attendanceClassNames.map(async (displayName) => {
-          // Strip display prefix to get raw DB class name
-          const rawName = displayName.replace(/^Class\s+/i, '').toLowerCase()
-          try {
-            const r = await analyticsAPI.attendanceTrends({ class_name: rawName })
-            const days = r.data || []
-            return { displayName, days }
-          } catch {
-            return { displayName, days: [] }
-          }
-        })
-      )
-      return results
+      // Batch endpoint expects raw DB class names (no "Class " prefix).
+      const rawNames = attendanceClassNames.map(n => n.replace(/^Class\s+/i, '').toLowerCase())
+      const r = await analyticsAPI.attendanceTrendsBatch(rawNames)
+      const byRawName = r.data || {}
+      // Re-attach the display name for each raw name, preserving sort order.
+      return attendanceClassNames.map((displayName, i) => ({
+        displayName,
+        days: byRawName[rawNames[i]] || [],
+      }))
     },
     staleTime: 2 * 60_000,
   })
@@ -707,16 +658,21 @@ export default function Dashboard() {
     return { bestClass: sorted[0], lowestClass: sorted[sorted.length - 1] }
   }, [classAttendanceRows])
 
+  // Recent Activity: payments + new students merged and sorted by actual
+  // date (most recent first). Previously these were just concatenated —
+  // payments always appeared above students regardless of which happened
+  // more recently.
+  const recentActivity = useMemo(() => {
+    const payments = (stats?.recent_payments || []).map(p => ({ type: 'payment', ...p }))
+    const students = (stats?.recent_students || []).map(s => ({ type: 'student', ...s }))
+    return [...payments, ...students].sort((a, b) => {
+      const da = a.date ? new Date(a.date).getTime() : 0
+      const db = b.date ? new Date(b.date).getTime() : 0
+      return db - da
+    })
+  }, [stats])
 
   if (isTeacher) return <TeacherDashboard today={today} />
-
-  if (error) {
-    return (
-      <SectionPanel title="Could not load dashboard data" subtitle="The backend may be unreachable. Check that Docker is running.">
-        <button className="btn btn-primary" onClick={() => window.location.reload()}>Retry</button>
-      </SectionPanel>
-    )
-  }
 
   // Format collection into clean string (e.g. ₹4.8L or similar)
   const formatCollectedAmt = (amt) => {
@@ -728,7 +684,10 @@ export default function Dashboard() {
 
   const collectedVal = stats?.fees_this_year ?? 0
 
-  // 8 quick actions list (large SVGs width/height=28)
+  // Quick actions — badges only shown when backed by real query data.
+  // (Previously this list had hardcoded "+2", "+11%", and "3 new" badges
+  // that never changed regardless of actual activity — removed rather than
+  // left showing numbers that don't reflect reality.)
   const quickActionsList = [
     {
       label: "Today's Work",
@@ -814,14 +773,16 @@ export default function Dashboard() {
         <svg width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
         </svg>
-      ),
-      badge: "3 new"
+      )
+      // No badge — the previous "3 new" here was a hardcoded placeholder,
+      // not backed by any query. Wire this to a real unread-count once
+      // notificationAPI exposes one (e.g. notificationAPI.list({ status: 'unread' })).
     }
   ]
 
   return (
     <div className="page-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      
+
       {/* 1. Top KPI Row — 3 cards */}
       <div className="premium-kpi-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
 
@@ -842,7 +803,9 @@ export default function Dashboard() {
           </div>
           <div className="premium-kpi-body" style={{ gap: 6 }}>
             <span className="premium-kpi-label" style={{ fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Students Attendance</span>
-            {loading ? (
+            {statsQuery.isError ? (
+              <PanelError message="Attendance data unavailable." onRetry={() => statsQuery.refetch()} />
+            ) : loading ? (
               <div style={{ height: 8, background: '#f1f5f9', borderRadius: 9999, marginTop: 4 }} />
             ) : (
               <>
@@ -875,16 +838,12 @@ export default function Dashboard() {
             <div className="premium-kpi-icon-wrapper purple">
               <Icons.teachers />
             </div>
-            <span className="premium-trend-badge up">
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                <path d="M5 15l7-7 7 7" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-              +2
-            </span>
+            {/* No trend badge — there is no historical snapshot to diff
+                against, so a "+2" here would be fabricated. */}
           </div>
           <div className="premium-kpi-body">
             <span className="premium-kpi-number">
-              {teachersQuery.isLoading ? "..." : teacherCount}
+              {teachersQuery.isError ? '—' : teachersQuery.isLoading ? '...' : teacherCount}
             </span>
             <span className="premium-kpi-label">Total Teachers</span>
           </div>
@@ -896,23 +855,19 @@ export default function Dashboard() {
             <div className="premium-kpi-icon-wrapper green">
               <Icons.fees />
             </div>
-            <span className="premium-trend-badge up">
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                <path d="M5 15l7-7 7 7" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-              +11%
-            </span>
+            {/* No trend badge — see Total Teachers note above; "+11%" was
+                not computed from any query. */}
           </div>
           <div className="premium-kpi-body">
             <span className="premium-kpi-number">
-              {loading ? "..." : formatCollectedAmt(collectedVal)}
+              {statsQuery.isError ? '—' : loading ? '...' : formatCollectedAmt(collectedVal)}
             </span>
             <span className="premium-kpi-label">Fees Collected</span>
           </div>
         </div>
 
       </div>
- 
+
       {/* 2. Interactive Analytics Row */}
       <div className="premium-dashboard-row">
 
@@ -942,7 +897,9 @@ export default function Dashboard() {
           <div style={{ display: 'flex', flexDirection: 'column', flexGrow: 1 }}>
             {/* Scrollable class list */}
             <div style={{ maxHeight: '280px', overflowY: 'auto', paddingRight: 4, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {classAttendanceQuery.isLoading ? (
+              {classAttendanceQuery.isError ? (
+                <PanelError onRetry={() => classAttendanceQuery.refetch()} />
+              ) : classAttendanceQuery.isLoading ? (
                 [1,2,3,4,5].map(i => <div key={i} style={{ height: 18, background: '#f1f5f9', borderRadius: 4 }} />)
               ) : classAttendanceRows.length === 0 ? (
                 <EmptyState icon={ICONS.clock} title="No attendance data" description="Mark attendance to see class-wise performance." />
@@ -1008,21 +965,17 @@ export default function Dashboard() {
             }} />
           </div>
           <div style={{ maxHeight: '280px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            {loading ? (
+            {statsQuery.isError ? (
+              <PanelError onRetry={() => statsQuery.refetch()} />
+            ) : loading ? (
               [1,2,3,4,5,6].map(i => (
                 <div key={i} style={{ height: 52, background: '#f8fafc', borderRadius: 8, marginBottom: 4 }} />
               ))
-            ) : [
-              ...(stats?.recent_payments || []).map(p => ({ type: 'payment', ...p })),
-              ...(stats?.recent_students || []).map(s => ({ type: 'student', ...s })),
-            ].length === 0 ? (
+            ) : recentActivity.length === 0 ? (
               <EmptyState icon={ICONS.clock} title="No recent activity" description="Activity appears as fees are collected and students are enrolled." />
             ) : (
-              [
-                ...(stats?.recent_payments || []).map(p => ({ type: 'payment', ...p })),
-                ...(stats?.recent_students || []).map(s => ({ type: 'student', ...s })),
-              ].map((item, idx) => (
-                <div key={idx} className="activity-item">
+              recentActivity.map((item, idx) => (
+                <div key={`${item.type}-${item.receipt_number || item.student_id || idx}`} className="activity-item">
                   <div className={`activity-item-icon ${item.type === 'payment' ? 'green' : 'purple'}`}>
                     {item.type === 'payment' ? (
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -1043,7 +996,7 @@ export default function Dashboard() {
                         : <>New student: <strong>{item.name}</strong></>}
                     </span>
                     <span className="activity-item-time">
-                      {item.type === 'payment' ? item.date : (item.date || 'Recently enrolled')}
+                      {item.date || (item.type === 'student' ? 'Recently enrolled' : '')}
                     </span>
                   </div>
                 </div>
@@ -1072,6 +1025,35 @@ export default function Dashboard() {
           ))}
         </div>
       </div>
+
+      {/* Action Queue — pending items needing attention, shown with icon +
+          colour per severity so priority isn't conveyed by colour alone. */}
+      {actionQueueQuery.isError ? (
+        <SectionPanel title="Action Queue" subtitle="Items needing your attention">
+          <PanelError onRetry={() => actionQueueQuery.refetch()} />
+        </SectionPanel>
+      ) : (actionQueueQuery.data?.items?.length > 0) && (
+        <SectionPanel title="Action Queue" subtitle="Items needing your attention">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {actionQueueQuery.data.items.map((item, idx) => {
+              const meta = SEVERITY_META[item.severity] || SEVERITY_META.info
+              return (
+                <div
+                  key={idx}
+                  className="list-row"
+                  style={{ borderLeft: `3px solid ${meta.border}`, paddingLeft: 10 }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ color: meta.border, display: 'flex' }}>{meta.icon}</span>
+                    <div className="list-row-title">{item.label}</div>
+                  </div>
+                  <Link to={item.href} className="btn btn-secondary btn-sm">{item.action}</Link>
+                </div>
+              )
+            })}
+          </div>
+        </SectionPanel>
+      )}
     </div>
   )
 }
