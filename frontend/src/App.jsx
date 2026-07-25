@@ -39,6 +39,12 @@ const PortalResults = lazy(() => import('./pages/portal/PortalResults'))
 const PortalAttendance = lazy(() => import('./pages/portal/PortalAttendance'))
 const PortalFees = lazy(() => import('./pages/portal/PortalFees'))
 const PortalProfile = lazy(() => import('./pages/portal/PortalProfile'))
+const PortalHomework = lazy(() => import('./pages/portal/PortalHomework'))
+
+// Homework management pages
+const HomeworkList = lazy(() => import('./pages/homework/HomeworkList'))
+const HomeworkForm = lazy(() => import('./pages/homework/HomeworkForm'))
+const HomeworkDetail = lazy(() => import('./pages/homework/HomeworkDetail'))
 
 function RouteFallback() {
   return (
@@ -157,6 +163,12 @@ export default function App() {
           <Route path="marks" element={<RoleRoute roles={['admin', 'teacher']}><MarksEntry /></RoleRoute>} />
           <Route path="attendance" element={<RoleRoute roles={['admin', 'teacher']}><Attendance /></RoleRoute>} />
 
+          {/* Homework */}
+          <Route path="homework" element={<RoleRoute roles={['admin', 'teacher']}><HomeworkList /></RoleRoute>} />
+          <Route path="homework/new" element={<RoleRoute roles={['admin', 'teacher']}><HomeworkForm /></RoleRoute>} />
+          <Route path="homework/:id" element={<RoleRoute roles={['admin', 'teacher']}><HomeworkDetail /></RoleRoute>} />
+          <Route path="homework/:id/edit" element={<RoleRoute roles={['admin', 'teacher']}><HomeworkForm /></RoleRoute>} />
+
           {/* Reports */}
           <Route path="reports" element={<RoleRoute roles={['admin', 'teacher']}><Reports /></RoleRoute>} />
           <Route path="analytics" element={<RoleRoute roles={['admin']}><Analytics /></RoleRoute>} />
@@ -184,6 +196,7 @@ export default function App() {
               }
             >
               <Route index element={<PortalDashboard />} />
+              <Route path="homework"   element={<PortalHomework />} />
               <Route path="results"    element={<PortalResults />} />
               <Route path="attendance" element={<PortalAttendance />} />
               <Route path="fees"       element={<PortalFees />} />

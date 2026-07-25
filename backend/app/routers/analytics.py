@@ -286,7 +286,8 @@ def grade_distribution(
 @router.get("/attendance-trends")
 def attendance_trends(
     class_name: Optional[str] = Query(None),
-    _: CurrentUser = Depends(require_role("admin")),
+    class_id: Optional[int] = Query(None),
+    _: CurrentUser = Depends(require_role("admin", "teacher")),
     db: Session = Depends(get_db),
 ):
     """
@@ -294,7 +295,7 @@ def attendance_trends(
     Filters by class name so all sections of a class are included.
     attendance_pct is null when no attendance was marked that day.
     """
-    return analytics_service.attendance_trends(db, class_name, days=7)
+    return analytics_service.attendance_trends(db, class_name, days=7, class_id=class_id)
 
 
 @router.get("/attendance-trends-batch")

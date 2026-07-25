@@ -1,12 +1,17 @@
 import { Link } from 'react-router-dom'
 import { memo, useState, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import {
+  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip,
+  ReferenceLine, ReferenceArea, ResponsiveContainer,
+} from 'recharts'
 import { adminAPI, attendanceAPI, formatINR, marksAPI, setupAPI, analyticsAPI } from '../services/api'
 import { getAuthUser } from '../services/auth'
 import { EmptyState, MetricCard, SectionPanel, Skeleton } from '../components/UI'
 import { useAcademicYear } from '../contexts/academicYearContext'
 import TodayAttendanceSummary from '../components/TodayAttendanceSummary'
-// recharts removed — replaced by CSS-only progress bars
+// Admin dashboard charts remain CSS-only (untouched). Teacher dashboard's
+// weekly attendance chart below uses recharts.
 
 
 // Academic order: Nursery → LKG → UKG → Class 1 → Class 2 ... → Class 10
@@ -254,196 +259,484 @@ function PanelError({ message = "Couldn't load this section.", onRetry }) {
   )
 }
 
-// ── Teacher Dashboard ─────────────────────────────────────────────────────
+// ── Weekly attendance chart (recharts) — teacher dashboard only ──────────
 
-function TeacherDashboard({ today }) {
-  const authUser = getAuthUser()
-  const { selectedYearId, selectedYear } = useAcademicYear()
-  const todayIso = new Date().toISOString().slice(0, 10)
-  const classesQuery = useQuery({
-    queryKey: ['classes', selectedYearId],
-    enabled: Boolean(selectedYearId),
-    queryFn: async () => {
-      const r = await setupAPI.getClasses(selectedYearId)
-      return r.data || []
-    },
-  })
-  const classes = classesQuery.data || []
-  const loadingClasses = classesQuery.isLoading
-  const currentYearId = selectedYearId
+function weeklyAttendanceColor(pct) {
+  if (pct == null) return '#94a3b8'
+  if (pct >= 90) return '#10b981'
+  if (pct >= 75) return '#3b82f6'
+  if (pct >= 60) return '#f59e0b'
+  return '#ef4444'
+}
 
-  const classTeacherClassIds = authUser?.classTeacherClassIds || []
-  const subjectAssignments = authUser?.subjectAssignments || []
-  const assignedClassIds = authUser?.assignedClassIds || []
-  const uniqueSubjectClasses = [...new Set(subjectAssignments.map(a => a.class_id))]
-
-  const classLabel = (id) => {
-    const cls = classes.find(c => c.id === id)
-    if (!cls) return `Class ${id}`
-    return `Class ${cls.name}${cls.division ? ` - ${cls.division}` : ''}`
-  }
-
-  const attendanceQuery = useQuery({
-    queryKey: ['teacher-today-attendance', classTeacherClassIds, todayIso, currentYearId],
-    enabled: Boolean(currentYearId) && classTeacherClassIds.length > 0,
-    queryFn: async () => {
-      const rows = await Promise.all(classTeacherClassIds.map(async classId => {
-        const r = await attendanceAPI.getDaily(classId, todayIso)
-        const roster = r.data || []
-        const unmarked = roster.filter(s => !s.status || s.status === 'UNMARKED').length
-        return { classId, total: roster.length, unmarked }
-      }))
-      return rows
-    },
-    staleTime: 60_000,
-  })
-
-  const marksProgressQuery = useQuery({
-    queryKey: ['teacher-marks-progress', uniqueSubjectClasses, currentYearId],
-    enabled: !!currentYearId && uniqueSubjectClasses.length > 0,
-    queryFn: async () => {
-      const rows = await Promise.all(uniqueSubjectClasses.slice(0, 6).map(async classId => {
-        const examsRes = await marksAPI.getExams({ class_id: classId, academic_year_id: currentYearId })
-        const latestExam = (examsRes.data || [])[0]
-        if (!latestExam) return { classId, status: 'no-exam' }
-        const gridRes = await marksAPI.getMarksEntry(latestExam.id, classId)
-        const grid = gridRes.data
-        const teacherSubjectIds = subjectAssignments
-          .filter(assignment => Number(assignment.class_id) === Number(classId))
-          .map(assignment => Number(assignment.subject_id))
-        const subjects = (grid.subjects || []).filter(subject => teacherSubjectIds.includes(Number(subject.id)))
-        let entered = 0
-        let total = 0
-        ;(grid.students || []).forEach(student => {
-          subjects.forEach(subject => {
-            total += 1
-            const marks = student.marks?.[subject.id]
-            if (marks?.is_absent || marks?.theory !== null || marks?.practical !== null) entered += 1
-          })
-        })
-        return { classId, status: 'ready', examName: latestExam.name, entered, total }
-      }))
-      return rows
-    },
-    staleTime: 2 * 60_000,
-  })
-
-  const actions = [
-    ...(classTeacherClassIds.length ? [{ label: 'Mark Attendance', to: '/attendance', color: '#0f766e', icon: ICONS.clock }] : []),
-    ...(subjectAssignments.length ? [{ label: 'Enter Marks', to: '/marks', color: '#0891b2', icon: ICONS.marks }] : []),
-    { label: 'View Students', to: '/students', color: 'var(--brand-600)', icon: ICONS.students },
-    { label: 'Reports', to: '/reports', color: '#b45309', icon: ICONS.report },
-  ]
-
+function WeeklyAttendanceTooltip({ active, payload, label }) {
+  if (!active || !payload || !payload.length) return null
+  const point = payload[0].payload
   return (
-    <div>
-      <Hero
-        title={`Good day${authUser?.name ? `, ${authUser.name.split(' ')[0]}` : ''}.`}
-        copy={`Your assigned classes, attendance responsibilities, and marks workflows are organized for ${selectedYear?.label || 'the selected academic year'}.`}
-        today={today}
-        actions={<ActionTiles actions={actions} />}
-        attendanceSummary={null}
-      />
-
-      <div className="metric-grid" style={{ marginBottom: 16 }}>
-        <MetricCard label="Assigned Classes" value={assignedClassIds.length} sub="Classes you can view" color="var(--brand-600)" icon={ICONS.students} loading={loadingClasses} />
-        <MetricCard label="Class Teacher" value={classTeacherClassIds.length} sub="Attendance control" color="#0f766e" icon={ICONS.clock} loading={loadingClasses} />
-        <MetricCard label="Subject Assignments" value={subjectAssignments.length} sub={`${uniqueSubjectClasses.length} class${uniqueSubjectClasses.length === 1 ? '' : 'es'}`} color="#0891b2" icon={ICONS.marks} loading={loadingClasses} />
-      </div>
-
-      <div className="dashboard-grid">
-        <SectionPanel title="Today's Attendance" subtitle="Start here before the day gets noisy">
-          {attendanceQuery.isError ? (
-            <PanelError onRetry={() => attendanceQuery.refetch()} />
-          ) : attendanceQuery.isLoading ? (
-            <div style={{ display: 'grid', gap: 12 }}>{[1, 2].map(i => <Skeleton key={i} height="18px" width={`${76 + i * 5}%`} />)}</div>
-          ) : classTeacherClassIds.length === 0 ? (
-            <EmptyState icon={ICONS.clock} title="No attendance assignment" description="Attendance controls appear after admin assigns you as class teacher." />
-          ) : (
-            (attendanceQuery.data || []).map(row => (
-              <div key={row.classId} className="list-row">
-                <div>
-                  <div className="list-row-title">{classLabel(row.classId)}</div>
-                  <div className="list-row-meta">
-                    {row.unmarked === 0 ? `${row.total} students marked today` : `${row.unmarked} of ${row.total} students unmarked`}
-                  </div>
-                </div>
-                <Link to="/attendance" className={`btn btn-sm ${row.unmarked === 0 ? 'btn-secondary' : 'btn-primary'}`}>
-                  {row.unmarked === 0 ? 'Review' : 'Mark Now'}
-                </Link>
-              </div>
-            ))
-          )}
-        </SectionPanel>
-
-        <SectionPanel title="Marks Pending" subtitle="Latest exam progress for your assigned subjects">
-          {marksProgressQuery.isError ? (
-            <PanelError onRetry={() => marksProgressQuery.refetch()} />
-          ) : marksProgressQuery.isLoading ? (
-            <div style={{ display: 'grid', gap: 12 }}>{[1, 2].map(i => <Skeleton key={i} height="18px" width={`${70 + i * 8}%`} />)}</div>
-          ) : subjectAssignments.length === 0 ? (
-            <EmptyState icon={ICONS.marks} title="No marks assignment" description="Marks entry appears after admin assigns subjects to you." />
-          ) : (
-            (marksProgressQuery.data || []).map(row => (
-              <div key={row.classId} className="list-row">
-                <div>
-                  <div className="list-row-title">{classLabel(row.classId)}</div>
-                  <div className="list-row-meta">
-                    {row.status === 'no-exam' ? 'No exam created yet' : `${row.examName} · ${row.entered}/${row.total} entered`}
-                  </div>
-                </div>
-                <Link to="/marks" className="btn btn-secondary btn-sm">{row.status === 'no-exam' ? 'Open' : 'Continue'}</Link>
-              </div>
-            ))
-          )}
-        </SectionPanel>
-      </div>
-
-      <div className="dashboard-grid" style={{ marginTop: 16 }}>
-        <SectionPanel title="Attendance Classes" subtitle="Classes where you can mark daily attendance">
-          {loadingClasses ? (
-            <div style={{ display: 'grid', gap: 12 }}>{[1, 2, 3].map(i => <Skeleton key={i} height="16px" width={`${70 + i * 6}%`} />)}</div>
-          ) : classTeacherClassIds.length === 0 ? (
-            <EmptyState icon={ICONS.clock} title="No attendance assignment" description="Attendance controls appear after admin assigns you as class teacher." />
-          ) : (
-            classTeacherClassIds.map(id => (
-              <div key={id} className="list-row">
-                <div>
-                  <div className="list-row-title">{classLabel(id)}</div>
-                  <div className="list-row-meta">Daily attendance workflow</div>
-                </div>
-                <Link to="/attendance" className="btn btn-secondary btn-sm">Open</Link>
-              </div>
-            ))
-          )}
-        </SectionPanel>
-
-        <SectionPanel title="Marks Assignments" subtitle="Subject coverage by class">
-          {loadingClasses ? (
-            <div style={{ display: 'grid', gap: 12 }}>{[1, 2, 3].map(i => <Skeleton key={i} height="16px" width={`${68 + i * 7}%`} />)}</div>
-          ) : subjectAssignments.length === 0 ? (
-            <EmptyState icon={ICONS.marks} title="No marks assignment" description="Marks entry appears after admin assigns subjects to you." />
-          ) : (
-            uniqueSubjectClasses.map(id => {
-              const count = subjectAssignments.filter(a => a.class_id === id).length
-              return (
-                <div key={id} className="list-row">
-                  <div>
-                    <div className="list-row-title">{classLabel(id)}</div>
-                    <div className="list-row-meta">{count} subject{count === 1 ? '' : 's'}</div>
-                  </div>
-                  <Link to="/marks" className="btn btn-secondary btn-sm">Open</Link>
-                </div>
-              )
-            })
-          )}
-        </SectionPanel>
+    <div style={{
+      background: '#0f172a', color: '#fff', borderRadius: 8,
+      padding: '8px 12px', fontSize: 12.5, fontWeight: 600,
+      boxShadow: '0 4px 12px rgba(0,0,0,0.25)',
+    }}>
+      <div style={{ marginBottom: 2 }}>{point.fullLabel}</div>
+      <div style={{ color: weeklyAttendanceColor(point.pct), fontWeight: 700 }}>
+        {point.pct != null ? `${point.pct}% present` : 'No data'}
       </div>
     </div>
   )
 }
 
+function WeeklyAttendanceDot(props) {
+  const { cx, cy, payload, todayIso } = props
+  if (cx == null || cy == null) return null
+  const isToday = payload.date === todayIso
+  const color = weeklyAttendanceColor(payload.pct)
+  return (
+    <g>
+      {isToday && (
+        <circle cx={cx} cy={cy} r={10} fill={color} opacity={0.18}>
+          <animate attributeName="r" values="8;12;8" dur="2s" repeatCount="indefinite" />
+          <animate attributeName="opacity" values="0.25;0.05;0.25" dur="2s" repeatCount="indefinite" />
+        </circle>
+      )}
+      <circle
+        cx={cx} cy={cy}
+        r={isToday ? 5.5 : 4}
+        fill={payload.pct != null ? color : '#cbd5e1'}
+        stroke="#fff"
+        strokeWidth={2}
+      />
+    </g>
+  )
+}
+
+function WeeklyAttendanceChart({ data, isLoading, isError, onRetry, classLabel, todayIso, referenceValue = 75 }) {
+  const chartData = useMemo(() => {
+    return (data || []).map(day => ({
+      date: day.date,
+      weekday: new Date(day.date).toLocaleDateString('en-US', { weekday: 'short' }),
+      fullLabel: new Date(day.date).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }),
+      pct: day.attendance_pct ?? null,
+    }))
+  }, [data])
+
+  const validPts = chartData.filter(d => d.pct != null)
+  const weeklyAvg = validPts.length
+    ? Math.round((validPts.reduce((s, d) => s + d.pct, 0) / validPts.length) * 10) / 10
+    : null
+  const bestDay = validPts.length ? validPts.reduce((a, b) => (b.pct > a.pct ? b : a)) : null
+  const worstDay = validPts.length ? validPts.reduce((a, b) => (b.pct < a.pct ? b : a)) : null
+
+  // Contiguous runs of days with no attendance marked at all — rendered as
+  // a shaded "Not marked yet" band instead of just leaving blank chart
+  // space, which otherwise reads as a rendering bug rather than "no data".
+  const noDataRuns = useMemo(() => {
+    const runs = []
+    let start = null
+    chartData.forEach((d, i) => {
+      if (d.pct == null) {
+        if (start == null) start = i
+      } else if (start != null) {
+        runs.push([start, i - 1])
+        start = null
+      }
+    })
+    if (start != null) runs.push([start, chartData.length - 1])
+    return runs
+  }, [chartData])
+
+  return (
+    <div className="premium-card" style={{ display: 'flex', flexDirection: 'column' }}>
+      <div className="premium-card-header" style={{ marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+        <div>
+          <h2 className="premium-card-title">Weekly Attendance</h2>
+          <p className="premium-card-subtitle">7-day history for {classLabel}</p>
+        </div>
+        <div className="td-legend">
+          {[['\u226590%', '#10b981'], ['\u226575%', '#3b82f6'], ['\u226560%', '#f59e0b'], ['<60%', '#ef4444']].map(([label, color]) => (
+            <span key={label} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 600, color }}>
+              <span style={{ width: 9, height: 9, borderRadius: 2, background: color, display: 'inline-block', flexShrink: 0 }} />
+              {label}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* Stat chips */}
+      <div className="td-stat-chips" style={{ marginBottom: 10 }}>
+        <div style={{ background: '#eff6ff', color: '#1e40af', padding: '8px 10px', borderRadius: 10, minWidth: 0 }}>
+          <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.2 }}>{weeklyAvg != null ? `${weeklyAvg}%` : '—'}</div>
+          <div style={{ fontSize: 10, fontWeight: 600, opacity: 0.85 }}>Weekly Avg</div>
+        </div>
+        <div style={{ background: '#f0fdf4', color: '#166534', padding: '8px 10px', borderRadius: 10, minWidth: 0 }}>
+          <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.2 }}>{bestDay ? `${bestDay.pct}%` : '—'}</div>
+          <div style={{ fontSize: 10, fontWeight: 600, opacity: 0.85 }}>Best{bestDay ? ` · ${bestDay.weekday}` : ''}</div>
+        </div>
+        <div style={{ background: '#fef2f2', color: '#991b1b', padding: '8px 10px', borderRadius: 10, minWidth: 0 }}>
+          <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.2 }}>{worstDay ? `${worstDay.pct}%` : '—'}</div>
+          <div style={{ fontSize: 10, fontWeight: 600, opacity: 0.85 }}>Lowest{worstDay ? ` · ${worstDay.weekday}` : ''}</div>
+        </div>
+      </div>
+
+      {isLoading ? (
+        <div style={{ height: 220, display: 'flex', alignItems: 'flex-end', gap: 12, paddingLeft: 42 }}>
+          {[1, 2, 3, 4, 5, 6, 7].map(i => (
+            <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, height: '100%' }}>
+              <div className="skeleton" style={{ width: '100%', flex: 1, borderRadius: 12 }} />
+              <div className="skeleton" style={{ width: 28, height: 10 }} />
+            </div>
+          ))}
+        </div>
+      ) : isError ? (
+        <PanelError message="Failed to load trend" onRetry={onRetry} />
+      ) : chartData.length === 0 ? (
+        <EmptyState icon={ICONS.clock} title="No trend data" description="Mark attendance to see weekly history." />
+      ) : (
+        <div style={{ width: '100%', height: 220 }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={chartData} margin={{ top: 10, right: 12, left: -4, bottom: 0 }}>
+              <defs>
+                <linearGradient id="weeklyAttendanceFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.28} />
+                  <stop offset="100%" stopColor="#3b82f6" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+
+              {/* Shaded bands for days with no attendance marked at all —
+                  makes it clear this is "not marked yet", not a bug. */}
+              {noDataRuns.map(([s, e]) => (
+                <ReferenceArea
+                  key={`nodata-${chartData[s].date}-${chartData[e].date}`}
+                  x1={chartData[s].weekday}
+                  x2={chartData[e].weekday}
+                  fill="#94a3b8"
+                  fillOpacity={0.08}
+                  stroke="none"
+                  ifOverflow="visible"
+                  label={{
+                    value: e > s ? 'Not marked yet' : 'No data',
+                    position: 'insideTop',
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    fill: '#94a3b8',
+                  }}
+                />
+              ))}
+
+              <XAxis
+                dataKey="weekday"
+                tick={{ fontSize: 11.5, fontWeight: 600, fill: 'var(--text-tertiary)' }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                domain={[0, 100]}
+                ticks={[0, 25, 50, 75, 100]}
+                tickFormatter={v => `${v}%`}
+                tick={{ fontSize: 11, fill: 'var(--text-tertiary)' }}
+                axisLine={false}
+                tickLine={false}
+                width={34}
+              />
+              <RechartsTooltip content={<WeeklyAttendanceTooltip />} />
+              <ReferenceLine
+                y={referenceValue}
+                stroke="#94a3b8"
+                strokeWidth={1.5}
+                strokeDasharray="5 4"
+                label={{ value: `Target ${referenceValue}%`, position: 'insideTopRight', fontSize: 10.5, fontWeight: 700, fill: '#64748b' }}
+              />
+              <Area
+                type="monotone"
+                dataKey="pct"
+                stroke="#3b82f6"
+                strokeWidth={3}
+                fill="url(#weeklyAttendanceFill)"
+                dot={<WeeklyAttendanceDot todayIso={todayIso} />}
+                activeDot={{ r: 6, stroke: '#fff', strokeWidth: 2 }}
+                isAnimationActive
+                animationDuration={900}
+                animationEasing="ease-out"
+                connectNulls
+              />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── Teacher Dashboard ─────────────────────────────────────────────────────
+
+function TeacherDashboard({ today }) {
+  const authUser = getAuthUser()
+  const { selectedYearId } = useAcademicYear()
+  const todayIso = new Date().toISOString().slice(0, 10)
+
+  const classTeacherClassIds = authUser?.classTeacherClassIds || []
+  const assignedClassId = classTeacherClassIds[0]
+
+  const fallbackActions = [
+    { label: 'Mark attendance', to: '/attendance', icon: ICONS.clock },
+    { label: 'Enter marks', to: '/marks', icon: ICONS.marks },
+    { label: 'View students', to: '/students', icon: ICONS.students },
+    { label: 'Create homework', to: '/homework/new', icon: ICONS.report },
+  ]
+
+  if (!assignedClassId) {
+    return (
+      <div style={{ padding: '2rem', maxWidth: '900px', margin: '0 auto' }}>
+        <EmptyState
+          icon={ICONS.alert}
+          title="No class assigned"
+          description="You are not currently assigned as a class teacher for any class. The dashboard is scoped to your primary class assignment."
+        />
+        <div style={{ display: 'grid', gap: '1rem', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', marginTop: '2rem' }}>
+          {fallbackActions.map(action => (
+            <Link key={action.label} to={action.to} className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '12px' }}>
+              {action.icon}
+              {action.label}
+            </Link>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  // 1. Fetch class info
+  const classQuery = useQuery({
+    queryKey: ['class-info', selectedYearId, assignedClassId],
+    enabled: Boolean(selectedYearId) && Boolean(assignedClassId),
+    queryFn: async () => {
+      const r = await setupAPI.getClasses(selectedYearId)
+      return (r.data || []).find(c => c.id === assignedClassId) || null
+    },
+    staleTime: 60_000,
+  })
+
+  const className = classQuery.data?.name
+  const classLabel = classQuery.isLoading ? '\u2026' : (className ? `Class ${className}` : 'Your Class')
+
+  // 2. Fetch today's attendance — derives total, present, absent, pct
+  const attendanceQuery = useQuery({
+    queryKey: ['teacher-today-attendance', assignedClassId, todayIso],
+    enabled: Boolean(assignedClassId),
+    queryFn: async () => {
+      const r = await attendanceAPI.getDaily(assignedClassId, todayIso)
+      const roster = r.data || []
+      const present = roster.filter(s => s.status === 'P' || s.status === 'PRESENT' || s.status === 'LATE').length
+      const absent  = roster.filter(s => s.status === 'A' || s.status === 'ABSENT').length
+      const total   = roster.length
+      const pct     = total > 0 ? Math.round((present / total) * 1000) / 10 : 0
+      return { total, present, absent, pct }
+    },
+    staleTime: 60_000,
+  })
+
+  // 3. Fetch 7-day attendance trend
+  const trendQuery = useQuery({
+    queryKey: ['teacher-attendance-trend', assignedClassId],
+    enabled: Boolean(assignedClassId),
+    queryFn: async () => {
+      const r = await analyticsAPI.attendanceTrends({ class_id: assignedClassId })
+      return r.data || []
+    },
+    staleTime: 60_000,
+  })
+
+  const attData  = attendanceQuery.data
+  const attPct   = attData?.pct ?? 0
+  const attColor = attPct >= 90 ? '#10b981' : attPct >= 75 ? '#3b82f6' : attPct >= 60 ? '#f59e0b' : '#ef4444'
+
+  const quickActions = [
+    { label: 'Attendance', to: '/attendance', colorClass: 'blue', icon: (
+      <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+    )},
+    { label: 'Marks', to: '/marks', colorClass: 'orange', icon: (
+      <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+    )},
+    { label: 'Students', to: '/students', colorClass: 'purple', icon: (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c0 2 2 3 6 3s6-1 6-3v-5"/></svg>
+    )},
+    { label: 'Homework', to: '/homework/new', colorClass: 'green', icon: (
+      <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+    )},
+    { label: 'Reports', to: '/reports', colorClass: 'cyan', icon: (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+    )},
+  ]
+
+  return (
+    <div className="page-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0, maxWidth: '100%', overflowX: 'hidden' }}>
+
+      {/* Responsive rules scoped to the teacher dashboard only — collapses
+          the 4-up KPI row and 5-up quick actions row on narrower screens
+          instead of squishing columns until they overflow sideways. */}
+      <style>{`
+        .td-kpi-grid {
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 12px;
+        }
+        .td-actions-grid {
+          display: grid;
+          grid-template-columns: repeat(5, minmax(0, 1fr));
+          gap: 10px;
+        }
+        .td-stat-chips {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 8px;
+        }
+        .td-legend {
+          display: flex;
+          gap: 10px;
+          flex-wrap: wrap;
+        }
+        @media (max-width: 900px) {
+          .td-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .td-actions-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        }
+        @media (max-width: 560px) {
+          .td-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+          .td-actions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+          .td-stat-chips { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+        }
+      `}</style>
+
+      {/* Greeting strip */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2, flexWrap: 'wrap', gap: 6 }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Class Teacher</div>
+          <h1 style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-primary)', margin: '2px 0 0' }}>{classLabel}</h1>
+        </div>
+        <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-tertiary)' }}>{today}</span>
+      </div>
+
+      {/* 1. KPI Cards — 4 cards, collapses to 2x2 on tablet/mobile */}
+      <div className="premium-kpi-grid td-kpi-grid">
+
+        {/* KPI 1: Attendance % with progress bar */}
+        <div className="premium-kpi-card" style={{ justifyContent: 'space-between', minWidth: 0 }}>
+          <div className="premium-kpi-card-header">
+            <div className="premium-kpi-icon-wrapper" style={{ background: '#f0fdf4', color: '#10b981' }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+              </svg>
+            </div>
+            {!attendanceQuery.isLoading && (
+              <span className={`premium-trend-badge ${attPct >= 75 ? 'up' : 'down'}`}>{attPct}%</span>
+            )}
+          </div>
+          <div className="premium-kpi-body" style={{ gap: 6, minWidth: 0 }}>
+            <span className="premium-kpi-label" style={{ fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Attendance Today</span>
+            {attendanceQuery.isError ? (
+              <PanelError message="Failed to load" onRetry={() => attendanceQuery.refetch()} />
+            ) : attendanceQuery.isLoading ? (
+              <div style={{ height: 8, background: '#f1f5f9', borderRadius: 9999, marginTop: 4 }} />
+            ) : (
+              <>
+                <div className="att-kpi-bar-track">
+                  <div className="att-kpi-bar-fill" style={{
+                    width: `${attData?.total > 0 ? (attData.present / attData.total) * 100 : 0}%`,
+                    background: attColor,
+                  }} />
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                    {attData?.present ?? 0} / {attData?.total ?? 0} Students
+                  </span>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: attColor }}>{attPct}% Present</span>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* KPI 2: Total Students */}
+        <div className="premium-kpi-card" style={{ minWidth: 0 }}>
+          <div className="premium-kpi-card-header">
+            <div className="premium-kpi-icon-wrapper purple"><Icons.students /></div>
+          </div>
+          <div className="premium-kpi-body" style={{ minWidth: 0 }}>
+            <span className="premium-kpi-number">
+              {attendanceQuery.isLoading ? '\u2026' : attendanceQuery.isError ? '\u2014' : (attData?.total ?? 0)}
+            </span>
+            <span className="premium-kpi-label">Total Students</span>
+          </div>
+        </div>
+
+        {/* KPI 3: Present Today */}
+        <div className="premium-kpi-card" style={{ minWidth: 0 }}>
+          <div className="premium-kpi-card-header">
+            <div className="premium-kpi-icon-wrapper green">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>
+              </svg>
+            </div>
+          </div>
+          <div className="premium-kpi-body" style={{ minWidth: 0 }}>
+            <span className="premium-kpi-number" style={{ color: '#10b981' }}>
+              {attendanceQuery.isLoading ? '\u2026' : attendanceQuery.isError ? '\u2014' : (attData?.present ?? 0)}
+            </span>
+            <span className="premium-kpi-label">Present Today</span>
+          </div>
+        </div>
+
+        {/* KPI 4: Absent Today */}
+        <div className="premium-kpi-card" style={{ minWidth: 0 }}>
+          <div className="premium-kpi-card-header">
+            <div className="premium-kpi-icon-wrapper orange">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>
+              </svg>
+            </div>
+          </div>
+          <div className="premium-kpi-body" style={{ minWidth: 0 }}>
+            <span className="premium-kpi-number" style={{ color: '#f59e0b' }}>
+              {attendanceQuery.isLoading ? '\u2026' : attendanceQuery.isError ? '\u2014' : (attData?.absent ?? 0)}
+            </span>
+            <span className="premium-kpi-label">Absent Today</span>
+          </div>
+        </div>
+
+      </div>
+
+      {/* 2. Weekly Attendance — recharts area chart */}
+      <WeeklyAttendanceChart
+        data={trendQuery.data}
+        isLoading={trendQuery.isLoading}
+        isError={trendQuery.isError}
+        onRetry={() => trendQuery.refetch()}
+        classLabel={classLabel}
+        todayIso={todayIso}
+        referenceValue={75}
+      />
+
+      {/* 3. Quick Actions — same admin-panel action-card-premium style */}
+      <div className="premium-card" style={{ padding: 14 }}>
+        <div className="premium-card-header" style={{ marginBottom: 12 }}>
+          <h2 className="premium-card-title">Quick Actions</h2>
+          <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-tertiary)' }}>{today}</span>
+        </div>
+        <div className="actions-grid-premium td-actions-grid">
+          {quickActions.map(action => (
+            <Link key={action.label} to={action.to} className="action-card-premium" style={{ minWidth: 0 }}>
+              <div className={`action-card-icon-circle ${action.colorClass}`}>{action.icon}</div>
+              <span className="action-card-label-premium">{action.label}</span>
+            </Link>
+          ))}
+        </div>
+      </div>
+
+    </div>
+  )
+}
+
 // ── Admin Dashboard ───────────────────────────────────────────────────────
+// NOT MODIFIED — untouched per request, identical to the original file.
 
 export default function Dashboard() {
   const authUser = getAuthUser()

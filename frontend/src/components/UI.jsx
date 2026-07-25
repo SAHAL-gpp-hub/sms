@@ -330,25 +330,172 @@ export function SectionPanel({ title, subtitle, actions, children, className = '
 }
 
 // ── Metric Card ──────────────────────────────────────────────────────────
+// Compact horizontal layout: icon badge + value/label stack. Sizing is set
+// inline (rather than relying on the .metric-card / .metric-value classes
+// from the base stylesheet) so height stays tight regardless of global CSS.
 export function MetricCard({ label, value, sub, color = 'var(--brand-600)', icon, loading }) {
   return (
-    <div className="metric-card" style={{ '--metric-color': color }}>
-      <div className="metric-card-top">
-        <div style={{ minWidth: 0 }}>
-          <div className="metric-label">{label}</div>
-          <div className="metric-value" style={{ color }}>
-            {loading ? <Skeleton height="30px" width="96px" /> : value}
-          </div>
-          {sub && <div className="metric-sub">{loading ? <Skeleton height="12px" width="82px" /> : sub}</div>}
+    <div
+      className="metric-card"
+      style={{
+        '--metric-color': color,
+        display: 'flex',
+        alignItems: 'center',
+        gap: '10px',
+        padding: '10px 12px',
+        borderRadius: '12px',
+        border: '1px solid var(--border-default)',
+        background: 'var(--surface-0)',
+        boxShadow: 'var(--shadow-xs)',
+        minWidth: 0,
+      }}
+    >
+      {icon && (
+        <div
+          className="metric-icon"
+          style={{
+            flexShrink: 0,
+            width: '34px',
+            height: '34px',
+            borderRadius: '9px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color,
+            background: `color-mix(in srgb, ${color} 14%, transparent)`,
+          }}
+        >
+          {icon}
         </div>
-        {icon && <div className="metric-icon">{icon}</div>}
+      )}
+      <div style={{ minWidth: 0, lineHeight: 1.2 }}>
+        <div
+          className="metric-label"
+          style={{
+            fontSize: '10.5px',
+            fontWeight: 700,
+            textTransform: 'uppercase',
+            letterSpacing: '0.04em',
+            color: 'var(--text-tertiary)',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
+          {label}
+        </div>
+        <div
+          className="metric-value"
+          style={{ color, fontSize: '19px', fontWeight: 700, lineHeight: 1.25 }}
+        >
+          {loading ? <Skeleton height="18px" width="48px" /> : value}
+        </div>
+        {sub && (
+          <div
+            className="metric-sub"
+            style={{ fontSize: '10.5px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+          >
+            {loading ? <Skeleton height="10px" width="60px" /> : sub}
+          </div>
+        )}
       </div>
     </div>
   )
 }
 
+// ── Metric icon set ──────────────────────────────────────────────────────
+// Minimal inline SVGs (no external icon package) sized for MetricCard's badge.
+const iconProps = { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }
+
+export function IconArrowLeft() {
+  return (
+    <svg {...iconProps}>
+      <path d="M19 12H5" />
+      <path d="M11 6 5 12l6 6" />
+    </svg>
+  )
+}
+
+export function IconClipboardList() {
+  return (
+    <svg {...iconProps}>
+      <path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1Z" />
+      <rect x="5" y="5" width="14" height="16" rx="2" />
+      <path d="M9 11h6M9 15h6M9 19h3" />
+    </svg>
+  )
+}
+
+export function IconCheckCircle() {
+  return (
+    <svg {...iconProps}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="m8.5 12 2.4 2.4L15.7 9" />
+    </svg>
+  )
+}
+
+export function IconAlertTriangle() {
+  return (
+    <svg {...iconProps}>
+      <path d="M12 4.5 21 19H3L12 4.5Z" />
+      <path d="M12 10v3.5" />
+      <circle cx="12" cy="16.7" r="0.6" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+export function IconEdit3() {
+  return (
+    <svg {...iconProps}>
+      <path d="M15.5 5.5 18.5 8.5 8 19H5v-3L15.5 5.5Z" />
+      <path d="M13.5 7.5 16.5 10.5" />
+    </svg>
+  )
+}
+
+export function IconPercent() {
+  return (
+    <svg {...iconProps}>
+      <path d="M5 19 19 5" />
+      <circle cx="7" cy="7" r="2.2" />
+      <circle cx="17" cy="17" r="2.2" />
+    </svg>
+  )
+}
+
+export function IconUsers() {
+  return (
+    <svg {...iconProps}>
+      <circle cx="9" cy="8" r="3" />
+      <path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" />
+      <path d="M16 5.2a3 3 0 0 1 0 5.6" />
+      <path d="M18.5 14.5c2 .6 3.5 2.6 3.5 5.5" />
+    </svg>
+  )
+}
+
+export function IconClock() {
+  return (
+    <svg {...iconProps}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </svg>
+  )
+}
+
+export function IconCalendar() {
+  return (
+    <svg {...iconProps}>
+      <rect x="4" y="5.5" width="16" height="15" rx="2" />
+      <path d="M4 10h16M8 3.5v3M16 3.5v3" />
+    </svg>
+  )
+}
+
+
 // ── Select ────────────────────────────────────────────────────────────────
-export function Select({ label, value, onChange, options, placeholder, required, style = {} }) {
+export function Select({ label, value, onChange, options, children, placeholder, required, style = {}, ...props }) {
   return (
     <div style={style}>
       {label && (
@@ -356,13 +503,15 @@ export function Select({ label, value, onChange, options, placeholder, required,
           {label} {required && <span style={{ color: 'var(--danger-500)' }}>*</span>}
         </label>
       )}
-      <select className="input" value={value} onChange={onChange} style={{ cursor: 'pointer' }}>
+      <select className="input" value={value} onChange={onChange} style={{ cursor: 'pointer' }} {...props}>
         {placeholder && <option value="">{placeholder}</option>}
-        {options.map(o => (
-          <option key={o.value ?? o} value={o.value ?? o}>
-            {o.label ?? o}
-          </option>
-        ))}
+        {Array.isArray(options)
+          ? options.map(o => (
+              <option key={o.value ?? o} value={o.value ?? o}>
+                {o.label ?? o}
+              </option>
+            ))
+          : children}
       </select>
     </div>
   )

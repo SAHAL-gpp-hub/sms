@@ -17,7 +17,8 @@ from app.core.database import get_db
 from app.models.base_models import ProfileCorrectionRequest, Student, Class, AcademicYear, Attendance, Exam, Enrollment
 from app.routers.auth import CurrentUser, require_role
 from app.services import academic_year_service, fee_service, attendance_service, marks_service, report_card_service
-from app.services.calendar_service import count_working_days_for_month
+from app.services.homework_service import homework_service
+from app.schemas.homework import HomeworkCompletionCreate
 from app.pdf.marksheet_pdf import render_marksheet_pdf
 
 router = APIRouter(prefix="/api/v1/portal", tags=["Portal"])
@@ -446,3 +447,45 @@ def get_child_attendance(
     if sid not in user.linked_student_ids:
         raise HTTPException(403, "You do not have access to this student")
     return get_my_attendance(student_id=sid, user=user, db=db)
+
+
+# ── Portal Homework Endpoints ──────────────────────────────────────────────────
+
+@router.get("/me/homework")
+def get_portal_homework(
+    student_id: Optional[int] = Query(None),
+    subject_id: Optional[int] = Query(None),
+    status: Optional[str] = Query(None),
+    user: CurrentUser = Depends(require_role("student", "parent")),
+    db: Session = Depends(get_db),
+):
+    sid = _resolve_student_id(user, student_id)
+    year = academic_year_service.get_current_academic_year(db)
+    if not year:
+        return []
+    return homework_service.list_homework_for_portal(
+        db=db,
+        student_id=sid,
+        academic_year_id=year.id,
+        subject_id=subject_id,
+        status_filter=status,
+    )
+
+
+@router.post("/me/homework/{homework_id}/complete")
+def complete_portal_homework(
+    homework_id: int,
+    body: Optional[HomeworkCompletionCreate] = None,
+    user: CurrentUser = Depends(require_role("student", "parent")),
+    db: Session = Depends(get_db),
+):
+    target_student_id = body.student_id if body else None
+    sid = _resolve_student_id(user, target_student_id)
+    completion = homework_service.mark_completed(
+        db=db,
+        homework_id=homework_id,
+        student_id=sid,
+        user_id=user.id,
+    )
+    return {"status": "completed", "completion_id": completion.id, "completed_at": completion.completed_at}
+

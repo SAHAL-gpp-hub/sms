@@ -599,6 +599,26 @@ export const enrollmentsAPI = {
     }),
 }
 
+// ── Homework ─────────────────────────────────────────────────────────────────
+export const homeworkAPI = {
+  create: (data) => api.post('/homework', data),
+  list: (params) => api.get('/homework', { params }),
+  getSummary: (academicYearId) => api.get('/homework/summary', { params: { academic_year_id: academicYearId } }),
+  getById: (id) => api.get(`/homework/${id}`),
+  update: (id, data) => api.put(`/homework/${id}`, data),
+  archive: (id) => api.post(`/homework/${id}/archive`),
+  reopen: (id) => api.post(`/homework/${id}/reopen`),
+  delete: (id) => api.delete(`/homework/${id}`),
+  uploadAttachment: (id, formData) => api.post(`/homework/${id}/attachments`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  }),
+  getCompletions: (id) => api.get(`/homework/${id}/completions`),
+  
+  // Portal methods
+  getPortalList: (params) => api.get('/portal/me/homework', { params }),
+  completeHomework: (id, data) => api.post(`/portal/me/homework/${id}/complete`, data),
+}
+
 // ── Report Cards ─────────────────────────────────────────────────────────────
 export const reportCardsAPI = {
   list: (params) => api.get('/report-cards', { params }),

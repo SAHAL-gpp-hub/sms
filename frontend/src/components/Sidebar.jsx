@@ -40,6 +40,12 @@ const navGroups = [
     label: 'Academics',
     items: [
       {
+        to: '/homework',
+        label: 'Homework',
+        roles: ['admin', 'teacher'],
+        icon: <Icon><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></Icon>,
+      },
+      {
         to: '/attendance',
         label: 'Attendance',
         roles: ['admin', 'teacher'],
@@ -142,13 +148,13 @@ export default function Sidebar({ open, onClose }) {
       return [{
         label: 'Classroom',
         items: visibleGroups.flatMap(group => group.items).filter(item => (
-          item.to === '/' || item.to === '/attendance' || item.to === '/marks' || item.to === '/students'
+          item.to === '/' || item.to === '/attendance' || item.to === '/marks' || item.to === '/students' || item.to === '/homework'
         )).map(item => item.to === '/students' ? { ...item, label: 'My Classes' } : item.to === '/' ? { ...item, label: 'Today' } : item),
       }]
     }
     if (role === 'admin') {
       return [
-        { label: 'Operations', items: visibleGroups.flatMap(group => group.items).filter(item => ['/', '/students', '/attendance', '/marks', '/fees', '/fees/defaulters', '/reports'].includes(item.to)).map(item => item.to === '/' ? { ...item, label: 'Today' } : item) },
+        { label: 'Operations', items: visibleGroups.flatMap(group => group.items).filter(item => ['/', '/students', '/attendance', '/marks', '/homework', '/fees', '/fees/defaulters', '/reports'].includes(item.to)).map(item => item.to === '/' ? { ...item, label: 'Today' } : item) },
         { label: 'Settings', items: visibleGroups.flatMap(group => group.items).filter(item => ['/yearend', '/admin/users', '/admin/notifications', '/setup/classes'].includes(item.to)) },
       ].filter(group => group.items.length > 0)
     }

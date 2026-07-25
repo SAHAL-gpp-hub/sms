@@ -406,6 +406,7 @@ def attendance_trends(
     db: Session,
     class_name: str | None = None,
     days: int = 7,
+    class_id: int | None = None,
 ) -> list[dict]:
     """
     Return daily attendance percentage for each of the last `days` calendar
@@ -428,7 +429,9 @@ def attendance_trends(
 
     # Build class_id filter subquery when a class name is provided
     class_filter = None
-    if class_name and class_name not in ("All Classes", "all"):
+    if class_id:
+        class_filter = Attendance.class_id == class_id
+    elif class_name and class_name not in ("All Classes", "all"):
         class_id_subq = (
             select(Class.id)
             .where(Class.name == class_name)

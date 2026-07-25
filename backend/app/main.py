@@ -42,6 +42,7 @@ from app.routers import (
     auth,
     enrollments,   # NEW
     fees,
+    homework,      # NEW
     imports,
     jobs,
     marks,
@@ -304,6 +305,7 @@ _auth = [Depends(get_current_user)]
 app.include_router(students.router,     dependencies=_auth)
 app.include_router(setup.router,        dependencies=_auth)
 app.include_router(fees.router,         dependencies=_auth)
+app.include_router(homework.router,     dependencies=_auth)   # NEW
 app.include_router(imports.router,      dependencies=_auth)
 app.include_router(jobs.router,         dependencies=_auth)
 app.include_router(marks.router,        dependencies=_auth)

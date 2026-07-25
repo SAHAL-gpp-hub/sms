@@ -413,6 +413,136 @@ class Mark(Base):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Homework Module (NEW)
+# ─────────────────────────────────────────────────────────────────────────────
+
+class HomeworkStatusEnum(str, enum.Enum):
+    draft = "draft"
+    published = "published"
+    archived = "archived"
+
+
+class HomeworkPriorityEnum(str, enum.Enum):
+    low = "low"
+    normal = "normal"
+    high = "high"
+    urgent = "urgent"
+
+
+class HomeworkActivityActionEnum(str, enum.Enum):
+    created = "created"
+    updated = "updated"
+    published = "published"
+    archived = "archived"
+    reopened = "reopened"
+    completed = "completed"
+    completion_removed = "completion_removed"
+    deleted = "deleted"
+    attachment_added = "attachment_added"
+    attachment_removed = "attachment_removed"
+
+
+class AttachmentScanStatusEnum(str, enum.Enum):
+    pending = "pending"
+    clean = "clean"
+    infected = "infected"
+    skipped = "skipped"
+
+
+class Homework(Base):
+    __tablename__ = "homework"
+    __table_args__ = (
+        Index("ix_homework_teacher_id", "teacher_id"),
+        Index("ix_homework_class_subject_year", "class_id", "subject_id", "academic_year_id"),
+        Index("ix_homework_due_date", "due_date"),
+        Index("ix_homework_status", "status"),
+        Index("ix_homework_class_due_date", "class_id", "due_date"),
+        Index("ix_homework_is_deleted", "is_deleted"),
+    )
+
+    id               = Column(Integer, primary_key=True)
+    teacher_id       = Column(Integer, ForeignKey("users.id"), nullable=False)
+    class_id         = Column(Integer, ForeignKey("classes.id"), nullable=False)
+    subject_id       = Column(Integer, ForeignKey("subjects.id"), nullable=False)
+    academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=False)
+    title            = Column(String(200), nullable=False)
+    description      = Column(Text, nullable=True)
+    instructions     = Column(Text, nullable=True)
+    due_date         = Column(Date, nullable=False)
+    priority         = Column(String(10), nullable=False, default="normal")
+    estimated_minutes = Column(Integer, nullable=True)
+    reference_links  = Column(JSON, nullable=True)
+    status           = Column(String(20), nullable=False, default="published")
+    is_deleted       = Column(Boolean, nullable=False, default=False)
+    deleted_at       = Column(DateTime(timezone=True), nullable=True)
+    deleted_by       = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at       = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at       = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    teacher       = relationship("User", foreign_keys=[teacher_id])
+    class_ref     = relationship("Class", foreign_keys=[class_id])
+    subject       = relationship("Subject", foreign_keys=[subject_id])
+    academic_year = relationship("AcademicYear", foreign_keys=[academic_year_id])
+    attachments   = relationship("HomeworkAttachment", back_populates="homework", cascade="all, delete-orphan")
+    completions   = relationship("HomeworkCompletion", back_populates="homework")
+
+
+class HomeworkAttachment(Base):
+    __tablename__ = "homework_attachments"
+
+    id           = Column(Integer, primary_key=True)
+    homework_id  = Column(Integer, ForeignKey("homework.id", ondelete="CASCADE"), nullable=False, index=True)
+    file_name    = Column(String(255), nullable=False)
+    file_path    = Column(String(500), nullable=False)
+    file_size    = Column(Integer, nullable=False)
+    mime_type    = Column(String(100), nullable=False)
+    scan_status  = Column(String(20), nullable=False, default="pending")
+    uploaded_at  = Column(DateTime(timezone=True), server_default=func.now())
+
+    homework = relationship("Homework", back_populates="attachments")
+
+
+class HomeworkCompletion(Base):
+    __tablename__ = "homework_completions"
+    __table_args__ = (
+        UniqueConstraint("homework_id", "student_id", name="uq_homework_completion_student"),
+        Index("ix_homework_completions_student_id", "student_id"),
+        Index("ix_homework_completions_completed_at", "completed_at"),
+    )
+
+    id                   = Column(Integer, primary_key=True)
+    homework_id          = Column(Integer, ForeignKey("homework.id"), nullable=False, index=True)
+    student_id           = Column(Integer, ForeignKey("students.id"), nullable=False)
+    completed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    completed_at         = Column(DateTime(timezone=True), server_default=func.now())
+    ip_address           = Column(String(64), nullable=True)
+    is_deleted           = Column(Boolean, nullable=False, default=False)
+    deleted_at           = Column(DateTime(timezone=True), nullable=True)
+
+    homework          = relationship("Homework", back_populates="completions")
+    student           = relationship("Student", foreign_keys=[student_id])
+    completed_by_user = relationship("User", foreign_keys=[completed_by_user_id])
+
+
+class HomeworkActivityLog(Base):
+    __tablename__ = "homework_activity_log"
+    __table_args__ = (
+        Index("ix_homework_activity_log_homework_created", "homework_id", "created_at"),
+    )
+
+    id          = Column(Integer, primary_key=True)
+    homework_id = Column(Integer, ForeignKey("homework.id"), nullable=False)
+    user_id     = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    action      = Column(String(30), nullable=False)
+    details     = Column(JSON, nullable=True)
+    ip_address  = Column(String(64), nullable=True)
+    created_at  = Column(DateTime(timezone=True), server_default=func.now())
+
+    homework = relationship("Homework")
+    user     = relationship("User", foreign_keys=[user_id])
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Report Cards  (NEW)
 # ─────────────────────────────────────────────────────────────────────────────
 

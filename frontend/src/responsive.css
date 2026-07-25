@@ -175,6 +175,39 @@
 }
 
 
+/* ── KPI grid (homework list/detail metric strip) ─────────────────────
+   Always stays at least 2 columns — never collapses to a single stacked
+   column on phones, per request. ───────────────────────────────────── */
+
+.kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+}
+
+@media (max-width: 1024px) {
+    .kpi-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+    }
+}
+
+
+/* ── Homework filter row ───────────────────────────────────────────── */
+
+@media (max-width: 640px) {
+    .homework-filter-grid {
+        grid-template-columns: repeat(2, 1fr) !important;
+    }
+}
+
+@media (max-width: 380px) {
+    .homework-filter-grid {
+        grid-template-columns: 1fr !important;
+    }
+}
+
+
 /* ── Stat cards responsive ─────────────────────────────────────────── */
 
 @media (max-width: 640px) {
