@@ -148,7 +148,7 @@ export default function Sidebar({ open, onClose }) {
       return [{
         label: 'Classroom',
         items: visibleGroups.flatMap(group => group.items).filter(item => (
-          item.to === '/' || item.to === '/attendance' || item.to === '/marks' || item.to === '/students' || item.to === '/homework'
+          item.to === '/' || item.to === '/attendance' || item.to === '/marks' || item.to === '/students' || item.to === '/homework' || item.to === '/reports'
         )).map(item => item.to === '/students' ? { ...item, label: 'My Classes' } : item.to === '/' ? { ...item, label: 'Today' } : item),
       }]
     }
@@ -178,51 +178,66 @@ export default function Sidebar({ open, onClose }) {
 
       <aside className={`app-sidebar ${open ? 'sidebar-open' : 'sidebar-closed'}`}>
         <div className="sidebar-brand" style={{
-            padding: '12px 14px',
+            padding: '16px 14px',
             borderBottom: '1px solid rgba(255,255,255,0.08)',
           }}>
             <NavLink
               to="/"
               onClick={onClose}
               className="sidebar-brand-link"
-              style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0, textDecoration: 'none' }}
+              style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0, textDecoration: 'none' }}
             >
-              <img
-                src={logoUrl}
-                alt={`${SCHOOL_NAME} Logo`}
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: 10,
-                  objectFit: 'cover',
-                  flexShrink: 0,
-                  border: '2px solid rgba(255,255,255,0.2)',
-                }}
-                onError={e => { e.target.style.display = 'none' }}
-              />
+              <div style={{
+                width: 42,
+                height: 42,
+                borderRadius: '50%',
+                background: '#ffffff',
+                padding: 3,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+                boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
+                border: '1px solid rgba(255,255,255,0.18)',
+              }}>
+                <img
+                  src={logoUrl}
+                  alt={`${SCHOOL_NAME} Logo`}
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    borderRadius: '50%',
+                    objectFit: 'contain',
+                  }}
+                  onError={e => { e.target.style.display = 'none' }}
+                />
+              </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: 1 }}>
                 <span style={{
-                  fontSize: 18,
-                  fontWeight: 800,
-                  letterSpacing: '0.03em',
-                  textTransform: 'uppercase',
-                  color: '#fff',
+                  fontSize: 14,
+                  fontWeight: 700,
+                  letterSpacing: '-0.01em',
+                  color: '#ffffff',
                   lineHeight: 1.25,
-                  wordBreak: 'break-word',
+                  whiteSpace: 'normal',
                 }}>
                   {SCHOOL_NAME}
                 </span>
-                <span style={{
-                  fontSize: 11,
-                  fontWeight: 400,
-                  color: 'rgba(255,255,255,0.4)',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}>
-                  {yearLabel ? `AY ${yearLabel}` : 'School Management'}
-                </span>
+                <div>
+                  <span style={{
+                    fontSize: 10,
+                    fontWeight: 600,
+                    color: 'rgba(255,255,255,0.7)',
+                    background: 'rgba(255,255,255,0.1)',
+                    padding: '1px 7px',
+                    borderRadius: 4,
+                    letterSpacing: '0.04em',
+                    display: 'inline-block',
+                  }}>
+                    {yearLabel ? `AY ${yearLabel}` : 'School Management'}
+                  </span>
+                </div>
               </div>
             </NavLink>
 

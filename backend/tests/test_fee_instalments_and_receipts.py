@@ -130,6 +130,16 @@ def test_fee_instalments_and_receipts(tmp_path):
         collections = fee_service.get_monthly_collections(db, month=6, academic_year_id=year.id)
         assert len(collections) == 1
         assert collections[0]["day"] == "15 Jun"
+
+        # Verify months_covered column and period label function
+        pay_rows = db.query(FeePayment).all()
+        assert len(pay_rows) > 0
+        assert pay_rows[0].months_covered == 3
+
+        from app.pdf.report_pdf import get_period_label
+        assert get_period_label(3) == "3 Months (Quarterly)"
+        assert get_period_label(6) == "6 Months (Half-Yearly)"
+        assert get_period_label(12) == "12 Months (Full Year)"
         
     finally:
         db.close()

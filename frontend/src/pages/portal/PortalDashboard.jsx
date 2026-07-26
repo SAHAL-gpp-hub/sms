@@ -2,7 +2,8 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { usePortalContext } from '../../layouts/portalContext'
-import { portalAPI } from '../../services/api'
+import { portalAPI, homeworkAPI } from '../../services/api'
+import { StatusBadge } from '../../components/UI'
 import { SCHOOL_NAME } from '../../config'
 
 const fmt = (n) =>
@@ -33,6 +34,11 @@ const Icons = {
   profile: (
     <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M5.121 17.804A13.937 13.937 0 0112 16c2.5 0 4.847.655 6.879 1.804M15 10a3 3 0 11-6 0 3 3 0 016 0zm6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+    </svg>
+  ),
+  homework: (
+    <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
     </svg>
   ),
 }
@@ -73,6 +79,7 @@ export default function PortalDashboard() {
   const [results,    setResults]    = useState(null)
   const [attendance, setAttendance] = useState(null)
   const [fees,       setFees]       = useState(null)
+  const [homework,   setHomework]   = useState([])
   const [loading,    setLoading]    = useState(true)
 
   // Re-fetch whenever active child changes
@@ -80,7 +87,7 @@ export default function PortalDashboard() {
     let cancelled = false
     const load = async () => {
       setLoading(true)
-      setResults(null); setAttendance(null); setFees(null)
+      setResults(null); setAttendance(null); setFees(null); setHomework([])
 
       const sid = isParent ? selectedChildId : null
       if (isParent && !selectedChildId) {
@@ -88,15 +95,17 @@ export default function PortalDashboard() {
         return
       }
 
-      const [resR, attR, feeR] = await Promise.allSettled([
+      const [resR, attR, feeR, hwR] = await Promise.allSettled([
         isParent ? portalAPI.getChildResults(sid)   : portalAPI.getResults(),
         isParent ? portalAPI.getAttendanceSummary(sid) : portalAPI.getAttendanceSummary(),
         isParent ? portalAPI.getChildFees(sid)      : portalAPI.getFees(),
+        homeworkAPI.getPortalList(sid ? { student_id: sid } : {}),
       ])
       if (cancelled) return
       if (resR.status === 'fulfilled') setResults(resR.value.data)
       if (attR.status === 'fulfilled') setAttendance(attR.value.data)
       if (feeR.status === 'fulfilled') setFees(feeR.value.data)
+      if (hwR.status === 'fulfilled') setHomework(hwR.value.data || [])
       setLoading(false)
     }
     load()
@@ -286,6 +295,70 @@ export default function PortalDashboard() {
                 </Link>
               </div>
             )}
+
+            {/* Recent Homework Section */}
+            {!loading && (
+              <div style={{ background: 'white', borderRadius: '14px', padding: '14px', boxShadow: '0 1px 4px rgba(0,0,0,0.05)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                  <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                    Homework & Assignments ({homework.filter(h => !h.is_completed_by_me).length} pending)
+                  </div>
+                  <Link to="/portal/homework" style={{ fontSize: '11.5px', fontWeight: 700, color: '#4f46e5', textDecoration: 'none' }}>
+                    View All →
+                  </Link>
+                </div>
+
+                {homework.length === 0 ? (
+                  <div style={{ fontSize: '12.5px', color: '#64748b', textAlign: 'center', padding: '16px 0' }}>
+                    No pending homework assignments.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {homework.slice(0, 3).map((hw) => {
+                      const isOverdue = !hw.is_completed_by_me && new Date(hw.due_date) < new Date()
+                      return (
+                        <div
+                          key={hw.id}
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: '10px',
+                            background: '#f8fafc',
+                            border: '1px solid #e2e8f0',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '10px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontSize: '10px', fontWeight: 800, color: '#4f46e5', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                              {hw.subject_name || 'General Subject'}
+                            </div>
+                            <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {hw.title}
+                            </div>
+                            <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                              Due: {new Date(hw.due_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                            </div>
+                          </div>
+
+                          <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            {hw.is_completed_by_me ? (
+                              <StatusBadge status="success">Completed</StatusBadge>
+                            ) : isOverdue ? (
+                              <StatusBadge status="error">Overdue</StatusBadge>
+                            ) : (
+                              <StatusBadge status="info">Due Soon</StatusBadge>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <aside className="portal-dashboard-secondary">
@@ -294,6 +367,7 @@ export default function PortalDashboard() {
               <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '10px' }}>Quick Access</div>
               <div className="portal-dashboard-quick-links">
                 {[
+                  { to: '/portal/homework',   label: 'Homework',      icon: Icons.homework,   color: '#4f46e5' },
                   { to: '/portal/results',    label: 'View Results',  icon: Icons.results,    color: '#0d7377' },
                   { to: '/portal/attendance', label: 'Attendance',    icon: Icons.attendance, color: '#d97706' },
                   { to: '/portal/fees',       label: 'Fee Statement', icon: Icons.fees,       color: '#dc2626' },

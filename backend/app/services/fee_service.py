@@ -526,6 +526,7 @@ def allocate_payment(
                 collected_by=collected_by,
                 notes=notes,
                 online_order_id=online_order_id,
+                months_covered=months_to_cover,
             )
             db.add(payment)
             db.flush()

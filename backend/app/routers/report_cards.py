@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.base_models import AcademicYear, Class, Enrollment, Exam, ReportCard, Student
-from app.routers.auth import CurrentUser, ensure_class_access, require_role
+from app.routers.auth import CurrentUser, ensure_class_access, ensure_class_teacher_access, require_role
 
 router = APIRouter(prefix="/api/v1/report-cards", tags=["Report Cards"])
 
@@ -26,7 +26,10 @@ def list_report_cards(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(require_role("admin", "teacher")),
 ):
-    if class_id is not None:
+    if current_user.role == "teacher":
+        if class_id is not None:
+            ensure_class_teacher_access(current_user, class_id)
+    elif class_id is not None:
         ensure_class_access(current_user, class_id)
 
     query = (
@@ -39,7 +42,7 @@ def list_report_cards(
     )
 
     if current_user.role == "teacher":
-      query = query.filter(Enrollment.class_id.in_(current_user.assigned_class_ids or [-1]))
+        query = query.filter(Enrollment.class_id.in_(current_user.class_teacher_class_ids or [-1]))
     if exam_id is not None:
         query = query.filter(ReportCard.exam_id == exam_id)
     if class_id is not None:

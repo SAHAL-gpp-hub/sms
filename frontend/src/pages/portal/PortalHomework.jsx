@@ -3,12 +3,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 
 import { homeworkAPI, marksAPI } from '../../services/api'
+import { getToken } from '../../services/auth'
 import { usePortalContext } from '../../layouts/portalContext'
 import { PageHeader, EmptyState, StatusBadge, Select, Field } from '../../components/UI'
 
 export default function PortalHomework() {
   const queryClient = useQueryClient()
-  const { selectedChildId, children } = usePortalContext()
+  const { selectedChildId, children, profile } = usePortalContext()
 
   const [childFilter, setChildFilter] = useState(selectedChildId || '')
   const [subjectFilter, setSubjectFilter] = useState('')
@@ -22,13 +23,16 @@ export default function PortalHomework() {
   }, [selectedChildId])
 
   const activeStudentId = childFilter || selectedChildId
+  const activeStudent = (children || []).find((c) => String(c.id) === String(activeStudentId)) || null
+  const activeClassId = profile?.class_id || activeStudent?.class_id || null
 
-  // Fetch subjects for student's class (if known) or general list
+  // Fetch subjects strictly for student's assigned class
   const subjectsQuery = useQuery({
-    queryKey: ['portal-subjects-list', activeStudentId],
-    enabled: Boolean(activeStudentId),
+    queryKey: ['portal-subjects-list', activeStudentId, activeClassId],
+    enabled: Boolean(activeClassId),
     queryFn: async () => {
-      const r = await marksAPI.getSubjects()
+      if (!activeClassId) return []
+      const r = await marksAPI.getSubjects(activeClassId)
       return Array.isArray(r.data) ? r.data : (r.data?.subjects || r.data?.items || [])
     },
   })
@@ -59,17 +63,111 @@ export default function PortalHomework() {
     },
   })
 
+  // Format subjects list strictly for the student's class
+  const subjectOptions = React.useMemo(() => {
+    const rawSubjects = Array.isArray(subjectsQuery.data) ? subjectsQuery.data : []
+    const map = new Map()
+
+    for (const s of rawSubjects) {
+      const name = s?.name?.trim()
+      if (name && !map.has(s.id)) {
+        map.set(s.id, { id: s.id, name })
+      }
+    }
+
+    // Fallback if class subjects API is empty: extract subjects from active student's homework
+    if (map.size === 0) {
+      const currentHomework = homeworkQuery.data || []
+      for (const hw of currentHomework) {
+        if (hw.subject_id && hw.subject_name && !map.has(hw.subject_id)) {
+          map.set(hw.subject_id, { id: hw.subject_id, name: hw.subject_name.trim() })
+        }
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name))
+  }, [subjectsQuery.data, homeworkQuery.data])
+
   const items = homeworkQuery.data || []
 
   return (
-    <div className="portal-container" style={{ padding: 16 }}>
+    <div className="portal-container" style={{ padding: '16px 12px', maxWidth: 960, margin: '0 auto' }}>
+      <style>{`
+        .portal-hw-card {
+          transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .portal-hw-card:hover {
+          box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06) !important;
+        }
+        .portal-hw-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          font-size: 0.78rem;
+          font-weight: 500;
+          color: var(--text-secondary, #475569);
+          background: var(--surface-50, #f8fafc);
+          border: 1px solid var(--border-subtle, #e2e8f0);
+          padding: 4px 9px;
+          border-radius: 8px;
+        }
+        .portal-hw-att-link {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          max-width: 100%;
+          padding: 8px 12px;
+          border-radius: 10px;
+          background: var(--surface-50, #f8fafc);
+          border: 1px solid var(--border-default, #cbd5e1);
+          font-size: 0.83rem;
+          font-weight: 500;
+          color: var(--text-main, #0f172a);
+          text-decoration: none;
+          transition: all 0.15s ease;
+        }
+        .portal-hw-att-link:hover {
+          background: var(--brand-50, #eff6ff);
+          border-color: var(--brand-300, #93c5fd);
+          color: var(--brand-700, #1d4ed8);
+        }
+        @media (max-width: 640px) {
+          .portal-hw-header {
+            flex-direction: column !important;
+            align-items: flex-start !important;
+            gap: 8px !important;
+          }
+          .portal-hw-badges {
+            width: 100% !important;
+            justify-content: flex-start !important;
+          }
+          .portal-hw-action-btn {
+            width: 100% !important;
+            justify-content: center !important;
+          }
+          .portal-hw-card {
+            padding: 16px !important;
+          }
+        }
+      `}</style>
+
       <PageHeader
         title="Homework & Assignments"
         subtitle="View assigned homework, download resources, and confirm completion"
       />
 
-      {/* Filter Bar matching SaaS Design */}
-      <div className="panel" style={{ marginBottom: 20, padding: 16, borderRadius: 14, background: 'var(--surface-0)', border: '1px solid var(--border-default)', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+      {/* Filter Bar */}
+      <div
+        className="panel"
+        style={{
+          marginBottom: 16,
+          padding: 16,
+          borderRadius: 14,
+          background: 'var(--surface-0, #ffffff)',
+          border: '1px solid var(--border-default, #e2e8f0)',
+          boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+        }}
+      >
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
           {children && children.length > 0 && (
             <Field label="Student">
@@ -86,7 +184,7 @@ export default function PortalHomework() {
           <Field label="Filter by Subject">
             <Select value={subjectFilter} onChange={(e) => setSubjectFilter(e.target.value)}>
               <option value="">All Subjects</option>
-              {(subjectsQuery.data || []).map((s) => (
+              {subjectOptions.map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
             </Select>
@@ -103,9 +201,9 @@ export default function PortalHomework() {
         </div>
       </div>
 
-      <div style={{ marginTop: 16 }}>
+      <div>
         {homeworkQuery.isLoading ? (
-          <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>Loading assignments...</div>
+          <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-muted)' }}>Loading assignments...</div>
         ) : items.length === 0 ? (
           <EmptyState
             title="No assignments found"
@@ -116,55 +214,79 @@ export default function PortalHomework() {
             }
           />
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             {items.map((hw) => {
               const isOverdue = !hw.is_completed_by_me && new Date(hw.due_date) < new Date()
               const borderColor = hw.is_completed_by_me
                 ? '#10b981'
                 : isOverdue
                 ? '#ef4444'
-                : '#3b82f6'
+                : '#4f46e5'
 
               return (
                 <div
                   key={hw.id}
-                  className="card"
+                  className="card portal-hw-card"
                   style={{
-                    padding: '20px',
+                    padding: '18px 20px',
                     borderRadius: '16px',
-                    background: 'var(--surface-0)',
-                    border: '1px solid var(--border-default)',
+                    background: 'var(--surface-0, #ffffff)',
+                    border: '1px solid var(--border-default, #e2e8f0)',
                     borderLeft: `5px solid ${borderColor}`,
-                    boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '12px'
+                    gap: '12px',
                   }}
                 >
-                  {/* Top Header Row: Subject, Title, Status */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px' }}>
+                  {/* Top Header Row */}
+                  <div className="portal-hw-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--brand-600)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                        {hw.subject_name || 'General Subject'}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            color: 'var(--brand-600, #4f46e5)',
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.05em',
+                            background: 'rgba(79, 70, 229, 0.08)',
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            display: 'inline-block',
+                          }}
+                        >
+                          {hw.subject_name || 'General Subject'}
+                        </span>
                       </div>
-                      <h3 style={{ margin: '4px 0 6px 0', fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                      <h3 style={{ margin: '4px 0 8px 0', fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-main, #0f172a)', lineHeight: 1.3 }}>
                         {hw.title}
                       </h3>
-                      {/* Clean Single Line Metadata */}
-                      <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <span>Teacher: <strong>{hw.teacher_name || 'Assigned Teacher'}</strong></span>
-                        <span>•</span>
-                        <span>Due: <strong>{new Date(hw.due_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</strong></span>
+
+                      {/* Clean Responsive Chips */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px 10px', flexWrap: 'wrap' }}>
+                        {hw.teacher_name && (
+                          <span className="portal-hw-chip">
+                            <span>Teacher: {hw.teacher_name}</span>
+                          </span>
+                        )}
+                        <span className="portal-hw-chip">
+                          <span>Due: <strong>{new Date(hw.due_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</strong></span>
+                        </span>
                         {hw.estimated_minutes && (
-                          <>
-                            <span>•</span>
-                            <span>Est: {hw.estimated_minutes} mins</span>
-                          </>
+                          <span className="portal-hw-chip">
+                            <span>Est. {hw.estimated_minutes} mins</span>
+                          </span>
                         )}
                       </div>
                     </div>
 
-                    <div style={{ flexShrink: 0 }}>
+                    <div className="portal-hw-badges" style={{ flexShrink: 0, display: 'flex', gap: 6, alignItems: 'center' }}>
+                      {hw.priority && hw.priority !== 'normal' && (
+                        <StatusBadge status={hw.priority === 'urgent' || hw.priority === 'high' ? 'error' : 'info'}>
+                          {hw.priority.toUpperCase()}
+                        </StatusBadge>
+                      )}
                       {hw.is_completed_by_me ? (
                         <StatusBadge status="success">Completed</StatusBadge>
                       ) : isOverdue ? (
@@ -175,35 +297,61 @@ export default function PortalHomework() {
                     </div>
                   </div>
 
+                  {/* Description */}
                   {hw.description && (
-                    <div style={{ fontSize: '0.92rem', color: 'var(--text-secondary)', lineHeight: 1.5, background: 'var(--surface-50)', padding: '10px 14px', borderRadius: '10px' }}>
+                    <div
+                      style={{
+                        fontSize: '0.88rem',
+                        color: 'var(--text-secondary, #475569)',
+                        lineHeight: 1.55,
+                        background: 'var(--surface-50, #f8fafc)',
+                        padding: '10px 14px',
+                        borderRadius: '10px',
+                        border: '1px solid var(--border-subtle, #f1f5f9)',
+                      }}
+                    >
                       {hw.description}
                     </div>
                   )}
 
+                  {/* Special Instructions */}
                   {hw.instructions && (
-                    <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', padding: '10px 14px', background: '#fffbe6', border: '1px solid #ffe58f', borderRadius: '10px' }}>
-                      <strong style={{ color: '#d48806' }}>Instructions:</strong> {hw.instructions}
+                    <div
+                      style={{
+                        fontSize: '0.84rem',
+                        color: '#92400e',
+                        padding: '10px 14px',
+                        background: '#fffbe6',
+                        border: '1px solid #ffe58f',
+                        borderRadius: '10px',
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      <strong>Instructions:</strong> {hw.instructions}
                     </div>
                   )}
 
                   {/* Attachments Section */}
                   {hw.attachments?.length > 0 && (
-                    <div style={{ marginTop: '4px' }}>
-                      <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-tertiary)', marginBottom: '6px' }}>
+                    <div style={{ marginTop: '2px' }}>
+                      <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-tertiary, #94a3b8)', letterSpacing: '0.04em', marginBottom: '6px' }}>
                         ATTACHMENTS
                       </div>
                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                         {hw.attachments.map((att) => (
                           <a
                             key={att.id}
-                            href={`/api/v1/homework/attachments/${att.id}/download`}
+                            href={`/api/v1/homework/attachments/${att.id}/download?token=${encodeURIComponent(getToken() || '')}`}
                             target="_blank"
                             rel="noreferrer"
-                            className="btn btn-secondary btn-sm"
-                            style={{ borderRadius: '8px', padding: '6px 12px', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                            className="portal-hw-att-link"
                           >
-                            📎 {att.file_name}
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '240px' }}>
+                              {att.file_name}
+                            </span>
+                            <span style={{ opacity: 0.6, fontSize: '0.75rem', fontWeight: 400 }}>
+                              ({Math.round(att.file_size / 1024)} KB)
+                            </span>
                           </a>
                         ))}
                       </div>
@@ -211,19 +359,41 @@ export default function PortalHomework() {
                   )}
 
                   {/* Bottom Action Footer */}
-                  <div style={{ paddingTop: '12px', marginTop: '4px', borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
+                  <div style={{ paddingTop: '10px', marginTop: '4px', borderTop: '1px solid var(--border-subtle, #f1f5f9)', display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
                     {hw.is_completed_by_me ? (
-                      <div style={{ fontSize: '0.85rem', color: '#10b981', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        ✓ Confirmed on {new Date(hw.my_completion?.completed_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                      <div
+                        style={{
+                          fontSize: '0.83rem',
+                          color: '#059669',
+                          fontWeight: 600,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          background: '#ecfdf5',
+                          border: '1px solid #a7f3d0',
+                          padding: '6px 14px',
+                          borderRadius: '8px',
+                        }}
+                      >
+                        Confirmed on {new Date(hw.my_completion?.completed_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                       </div>
                     ) : (
                       <button
-                        className="btn btn-primary btn-sm"
+                        className="btn btn-primary btn-sm portal-hw-action-btn"
                         onClick={() => completeMutation.mutate(hw.id)}
                         disabled={completeMutation.isPending}
-                        style={{ padding: '8px 18px', borderRadius: '10px', fontSize: '0.875rem', fontWeight: 600 }}
+                        style={{
+                          padding: '8px 18px',
+                          borderRadius: '10px',
+                          fontSize: '0.85rem',
+                          fontWeight: 600,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          boxShadow: '0 2px 4px rgba(79, 70, 229, 0.2)',
+                        }}
                       >
-                        {completeMutation.isPending ? 'Marking...' : '✓ Mark as Completed'}
+                        {completeMutation.isPending ? 'Marking...' : 'Mark as Completed'}
                       </button>
                     )}
                   </div>

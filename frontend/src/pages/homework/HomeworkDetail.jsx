@@ -2,16 +2,19 @@ import React from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { homeworkAPI } from '../../services/api'
+import { getToken } from '../../services/auth'
 import { PageHeader, SectionPanel, StatusBadge, EmptyState, IconArrowLeft } from '../../components/UI'
 
 // Tinted KPI card — soft background block, muted uppercase label, bold colored value
-function KpiTintCard({ label, value, sub, tint, valueColor }) {
+function KpiTintCard({ label, value, sub, tint, valueColor, borderColor }) {
   return (
     <div
       style={{
         padding: '18px 20px',
         borderRadius: '16px',
         background: tint,
+        border: `1px solid ${borderColor || 'var(--border-default, #e2e8f0)'}`,
+        boxShadow: '0 1px 3px rgba(0, 0, 0, 0.03)',
         minWidth: 0,
       }}
     >
@@ -126,26 +129,30 @@ export default function HomeworkDetail() {
         <KpiTintCard
           label="Completion Rate"
           value={`${Math.round(stats.completion_rate)}%`}
-          tint="rgba(34, 197, 94, 0.08)"
+          tint="rgba(34, 197, 94, 0.05)"
+          borderColor="rgba(34, 197, 94, 0.25)"
           valueColor="var(--success-600, #16a34a)"
         />
         <KpiTintCard
           label="Completed"
           value={stats.completed_count}
           sub={`of ${stats.total_students} students`}
-          tint="rgba(8, 145, 178, 0.08)"
+          tint="rgba(8, 145, 178, 0.05)"
+          borderColor="rgba(8, 145, 178, 0.25)"
           valueColor="#0891b2"
         />
         <KpiTintCard
           label="Pending"
           value={stats.pending_count}
-          tint="rgba(245, 158, 11, 0.08)"
+          tint="rgba(245, 158, 11, 0.05)"
+          borderColor="rgba(245, 158, 11, 0.25)"
           valueColor="#f59e0b"
         />
         <KpiTintCard
           label="Due Date"
           value={new Date(hw.due_date).toLocaleDateString('en-IN')}
-          tint="rgba(99, 102, 241, 0.08)"
+          tint="rgba(99, 102, 241, 0.05)"
+          borderColor="rgba(99, 102, 241, 0.25)"
           valueColor="#6366f1"
         />
       </div>
@@ -188,7 +195,7 @@ export default function HomeworkDetail() {
                   {hw.attachments.map((att) => (
                     <li key={att.id}>
                       <a
-                        href={`/api/v1/homework/attachments/${att.id}/download`}
+                        href={`/api/v1/homework/attachments/${att.id}/download?token=${encodeURIComponent(getToken() || '')}`}
                         target="_blank"
                         rel="noreferrer"
                         style={{ color: 'var(--brand-600)', textDecoration: 'underline' }}

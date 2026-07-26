@@ -2000,16 +2000,30 @@ textarea {
     }
 }
 
-/* ── KPI grid 3-col responsive override ──────────────────────────────────── */
+/* ── Admin Dashboard KPI Grid Responsive Rules ────────────────────────────── */
+
+.admin-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+    margin-bottom: 20px;
+}
 
 @media (max-width: 1024px) {
-    .premium-kpi-grid[style] {
-        grid-template-columns: repeat(2, 1fr) !important;
+    .admin-kpi-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+    .admin-kpi-grid .kpi-card-full-mobile {
+        grid-column: span 2;
     }
 }
 
 @media (max-width: 640px) {
-    .premium-kpi-grid[style] {
-        grid-template-columns: repeat(1, 1fr) !important;
+    .admin-kpi-grid {
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 10px;
+    }
+    .admin-kpi-grid .kpi-card-full-mobile {
+        grid-column: span 2 !important;
     }
 }

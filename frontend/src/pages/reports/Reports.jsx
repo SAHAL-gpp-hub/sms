@@ -200,6 +200,8 @@ const MONTHS = [
 export default function Reports() {
   const authUser = getAuthUser()
   const isAdmin = authUser?.role === 'admin'
+  const isTeacher = authUser?.role === 'teacher'
+  const classTeacherClassIds = authUser?.classTeacherClassIds || []
   const { selectedYearId, selectedYear, years } = useAcademicYear()
   const [classes, setClasses] = useState([])
   const [resultExams, setResultExams] = useState([])
@@ -212,6 +214,7 @@ export default function Reports() {
   const [attYear, setAttYear] = useState(new Date().getFullYear())
   const [attMonth, setAttMonth] = useState(new Date().getMonth() + 1)
   const [defYear, setDefYear] = useState('')
+  const [defClass, setDefClass] = useState('')
   const [resultExam, setResultExam] = useState('')
   const [resultClass, setResultClass] = useState('')
   const [msExam, setMsExam] = useState('')
@@ -229,11 +232,26 @@ export default function Reports() {
     setDefYear(selectedYearId || '')
     setResultClass('')
     setMsClass('')
+    setAttClass('')
+    setDefClass('')
     if (!selectedYearId) {
       setClasses([])
       return
     }
-    setupAPI.getClasses(selectedYearId).then(r => setClasses(r.data))
+    setupAPI.getClasses(selectedYearId).then(r => {
+      const classList = r.data || []
+      setClasses(classList)
+      if (isTeacher) {
+        const assigned = classList.filter(c => classTeacherClassIds.includes(c.id))
+        if (assigned.length > 0) {
+          const defaultId = String(assigned[0].id)
+          setDefClass(defaultId)
+          setAttClass(defaultId)
+          setResultClass(defaultId)
+          setMsClass(defaultId)
+        }
+      }
+    })
   }, [selectedYearId])
 
   useEffect(() => {
@@ -264,10 +282,18 @@ export default function Reports() {
       .finally(() => setReportCardsLoading(false))
   }, [msClass, msExam])
 
-  const classOptions = classes.map(c => ({
+  const availableClasses = isTeacher
+    ? classes.filter(c => classTeacherClassIds.includes(c.id))
+    : classes
+
+  const classOptions = availableClasses.map(c => ({
     value: String(c.id),
     label: `Class ${c.name} — ${c.division}`,
   }))
+  const defClassOptions = isAdmin
+    ? [{ value: '', label: 'All Classes' }, ...classOptions]
+    : classOptions
+
   const yearOptions = years.map(y => ({
     value: String(y.id),
     label: y.label + (y.is_current ? ' (Current)' : ''),
@@ -329,19 +355,34 @@ export default function Reports() {
               placeholder="All years"
               disabled
             />
+            <Select
+              label="Class"
+              value={defClass}
+              onChange={e => setDefClass(e.target.value)}
+              options={defClassOptions}
+              placeholder={isTeacher && availableClasses.length === 0 ? "No assigned class" : "Select class"}
+              disabled={isTeacher && availableClasses.length <= 1}
+            />
             <DownloadButton
               href="#"
               onClick={e => {
                 e.preventDefault()
-                if (defaulterLoading) return
+                if (defaulterLoading || (isTeacher && !defClass)) return
                 setDefaulterLoading(true)
-                openSignedPdf('/pdf/token/report/defaulters', '/pdf/report/defaulters', defYear ? { academic_year_id: defYear } : {})
+                const params = {}
+                if (defYear) params.academic_year_id = defYear
+                if (defClass) params.class_id = defClass
+                openSignedPdf('/pdf/token/report/defaulters', '/pdf/report/defaulters', params)
                   .catch(() => toast.error('Could not prepare defaulter report PDF'))
                   .finally(() => setDefaulterLoading(false))
               }}
               loading={defaulterLoading}
               label="Download Report"
+              disabled={isTeacher && (!defClass || availableClasses.length === 0)}
             />
+            {isTeacher && availableClasses.length === 0 && (
+              <HelperText>You are not assigned as a Class Teacher for any class</HelperText>
+            )}
           </div>
         </ReportCard>
 
@@ -359,6 +400,7 @@ export default function Reports() {
               onChange={e => setAttClass(e.target.value)}
               options={classOptions}
               placeholder="Select class"
+              disabled={isTeacher && availableClasses.length <= 1}
             />
             <div
               style={{
@@ -394,7 +436,13 @@ export default function Reports() {
               label="Download Report"
               disabled={!attClass}
             />
-            {!attClass && <HelperText>Select a class to continue</HelperText>}
+            {!attClass && (
+              <HelperText>
+                {isTeacher && availableClasses.length === 0
+                  ? "You are not assigned as a Class Teacher for any class"
+                  : "Select a class to continue"}
+              </HelperText>
+            )}
           </div>
         </ReportCard>
 
@@ -415,6 +463,7 @@ export default function Reports() {
               }}
               options={classOptions}
               placeholder="Select class"
+              disabled={isTeacher && availableClasses.length <= 1}
             />
             <Select
               label="Exam"
@@ -438,7 +487,11 @@ export default function Reports() {
               disabled={!resultClass || !resultExam}
             />
             {(!resultClass || !resultExam) && (
-              <HelperText>Select class and exam to continue</HelperText>
+              <HelperText>
+                {isTeacher && availableClasses.length === 0
+                  ? "You are not assigned as a Class Teacher for any class"
+                  : "Select class and exam to continue"}
+              </HelperText>
             )}
           </div>
         </ReportCard>
@@ -460,6 +513,7 @@ export default function Reports() {
               }}
               options={classOptions}
               placeholder="Select class"
+              disabled={isTeacher && availableClasses.length <= 1}
             />
             <Select
               label="Exam"
@@ -488,7 +542,11 @@ export default function Reports() {
               disabled={!msClass || !msExam}
             />
             {(!msClass || !msExam) && (
-              <HelperText>Select class and exam to continue</HelperText>
+              <HelperText>
+                {isTeacher && availableClasses.length === 0
+                  ? "You are not assigned as a Class Teacher for any class"
+                  : "Select class and exam to continue"}
+              </HelperText>
             )}
           </div>
         </ReportCard>

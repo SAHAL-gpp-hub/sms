@@ -82,7 +82,7 @@ def _student_id_for_order(db: Session, order: OnlinePaymentOrder) -> int:
 
 
 def _receipt_summary(payments: list[FeePayment]) -> str:
-    receipts = [p.receipt_number for p in payments if p.receipt_number]
+    receipts = list(dict.fromkeys(p.receipt_number for p in payments if p.receipt_number))
     if not receipts:
         return ""
     if len(receipts) == 1:

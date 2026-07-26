@@ -320,10 +320,11 @@
     <div class="section-title">Student Details</div>
     <table class="info-table">
         <colgroup>
-            <col style="width:25%">
-            <col style="width:25%">
-            <col style="width:25%">
-            <col style="width:25%">
+            <col style="width:22%">
+            <col style="width:18%">
+            <col style="width:18%">
+            <col style="width:24%">
+            <col style="width:18%">
         </colgroup>
         <tr>
             <td>
@@ -337,6 +338,10 @@
             <td>
                 <span class="info-label">Class &amp; Division</span>
                 <span class="info-value">{{ receipt.class_name }}</span>
+            </td>
+            <td>
+                <span class="info-label">Billing Period</span>
+                <span class="info-value">{{ receipt.period }}</span>
             </td>
             <td>
                 <span class="info-label">Payment Mode</span>

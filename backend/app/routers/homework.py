@@ -5,7 +5,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.routers.auth import get_current_user, require_role, CurrentUser
+from app.routers.auth import get_current_user, get_current_user_flexible, require_role, CurrentUser
 from app.schemas.homework import (
     AttachmentResponse,
     CompletionResponse,
@@ -203,7 +203,7 @@ async def upload_attachment(
 def download_attachment(
     attachment_id: int,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(get_current_user_flexible),
 ):
     attachment = db.query(HomeworkAttachment).filter(HomeworkAttachment.id == attachment_id).first()
     if not attachment:

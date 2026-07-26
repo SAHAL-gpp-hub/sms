@@ -13,6 +13,7 @@ Endpoints:
   GET  /api/v1/auth/me       → return current user info (requires token)
 """
 
+from typing import Optional
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 import hashlib
@@ -20,7 +21,7 @@ import hmac
 import secrets
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel, EmailStr, Field
 from slowapi import Limiter
@@ -45,6 +46,7 @@ from app.services.notification_service import notification_service
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
+oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 
 # STEP 4.5: Rate limiter — max 10 login attempts per minute per IP.
 # The Limiter is created here and attached to app in main.py.
@@ -414,10 +416,7 @@ def invalidate_current_user_cache(user_id: int) -> None:
 # Dependency: get the current authenticated user from the token
 # ---------------------------------------------------------------------------
 
-def get_current_user(
-    token: str = Depends(oauth2_scheme),
-    db:    Session = Depends(get_db),
-) -> CurrentUser:
+def _authenticate_token(token: str, db: Session) -> CurrentUser:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
@@ -467,6 +466,28 @@ def get_current_user(
     cu = build_current_user(db, user)
     _cache_current_user(user_id, cu)
     return cu
+
+
+def get_current_user(
+    token: str = Depends(oauth2_scheme),
+    db:    Session = Depends(get_db),
+) -> CurrentUser:
+    return _authenticate_token(token, db)
+
+
+def get_current_user_flexible(
+    token_param: Optional[str] = Query(None, alias="token"),
+    token_header: Optional[str] = Depends(oauth2_scheme_optional),
+    db: Session = Depends(get_db),
+) -> CurrentUser:
+    token = token_header or token_param
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return _authenticate_token(token, db)
 
 
 def require_role(*allowed_roles: str):

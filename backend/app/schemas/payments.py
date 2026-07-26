@@ -81,6 +81,9 @@ class OnlinePaymentOrderOut(BaseModel):
     created_at: Optional[datetime] = None
     paid_at: Optional[datetime] = None
     receipt_number: Optional[str] = None
+    payment_id: Optional[int] = None
+    period_label: Optional[str] = None
+    mode: Optional[str] = None
 
     model_config = {"from_attributes": True}
 

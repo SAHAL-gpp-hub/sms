@@ -1077,10 +1077,10 @@ export default function Dashboard() {
     <div className="page-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
       {/* 1. Top KPI Row — 3 cards */}
-      <div className="premium-kpi-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+      <div className="premium-kpi-grid admin-kpi-grid">
 
         {/* KPI 1: Students Attendance */}
-        <div className="premium-kpi-card" style={{ justifyContent: 'space-between' }}>
+        <div className="premium-kpi-card kpi-card-full-mobile" style={{ justifyContent: 'space-between' }}>
           <div className="premium-kpi-card-header">
             <div className="premium-kpi-icon-wrapper" style={{ background: '#f0fdf4', color: '#10b981' }}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

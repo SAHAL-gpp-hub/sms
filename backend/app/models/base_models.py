@@ -621,6 +621,7 @@ class FeePayment(Base):
     receipt_number = Column(String(30), unique=False, index=True)
     collected_by   = Column(String(100), nullable=True)
     online_order_id = Column(Integer, ForeignKey("online_payment_orders.id"), nullable=True)
+    months_covered = Column(Integer, nullable=True)
     notes          = Column(Text, nullable=True)
 
 

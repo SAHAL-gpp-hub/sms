@@ -9,7 +9,7 @@ from typing import Optional
 from app.core.database import SessionLocal, get_db
 from app.core.security import create_access_token, decode_access_token
 from app.models.base_models import Enrollment, FeePayment, StudentFee
-from app.routers.auth import CurrentUser, ensure_class_access, ensure_student_access, require_role, limiter
+from app.routers.auth import CurrentUser, ensure_class_access, ensure_class_teacher_access, ensure_student_access, require_role, limiter
 from app.pdf import job_store
 from app.pdf.marksheet_pdf import render_marksheet_pdf
 from app.pdf.report_pdf import (
@@ -99,7 +99,7 @@ def student_marksheet_token(
 ):
     ensure_student_access(db, current_user, student_id)
     if current_user.role == "teacher":
-        ensure_class_access(current_user, class_id)
+        ensure_class_teacher_access(current_user, class_id)
     return _pdf_token(current_user, f"marksheet:student:{student_id}:exam:{exam_id}:class:{class_id}")
 
 
@@ -109,7 +109,8 @@ def class_marksheet_token(
     exam_id: int = Query(...),
     current_user: CurrentUser = Depends(require_role("admin", "teacher")),
 ):
-    ensure_class_access(current_user, class_id)
+    if current_user.role == "teacher":
+        ensure_class_teacher_access(current_user, class_id)
     return _pdf_token(current_user, f"marksheet:class:{class_id}:exam:{exam_id}")
 
 
@@ -117,8 +118,10 @@ def class_marksheet_token(
 def defaulter_report_token(
     academic_year_id: Optional[int] = Query(None),
     class_id: Optional[int] = Query(None),
-    current_user: CurrentUser = Depends(require_role("admin")),
+    current_user: CurrentUser = Depends(require_role("admin", "teacher")),
 ):
+    if current_user.role == "teacher":
+        ensure_class_teacher_access(current_user, class_id)
     return _pdf_token(
         current_user,
         f"report:defaulters:year={academic_year_id or 'all'}:class={class_id or 'all'}",
@@ -132,7 +135,8 @@ def attendance_report_token(
     month: int = Query(...),
     current_user: CurrentUser = Depends(require_role("admin", "teacher")),
 ):
-    ensure_class_access(current_user, class_id)
+    if current_user.role == "teacher":
+        ensure_class_teacher_access(current_user, class_id)
     return _pdf_token(current_user, f"report:attendance:{class_id}:{year}:{month}")
 
 
@@ -142,7 +146,8 @@ def result_report_token(
     class_id: int = Query(...),
     current_user: CurrentUser = Depends(require_role("admin", "teacher")),
 ):
-    ensure_class_access(current_user, class_id)
+    if current_user.role == "teacher":
+        ensure_class_teacher_access(current_user, class_id)
     return _pdf_token(current_user, f"report:results:{exam_id}:{class_id}")
 
 
@@ -270,7 +275,7 @@ def class_marksheet_status(
     current_user: CurrentUser = Depends(require_role("admin", "teacher")),
 ):
     if current_user.role == "teacher":
-        ensure_class_access(current_user, class_id)
+        ensure_class_teacher_access(current_user, class_id)
     """Poll a class marksheet job. Returns pending JSON, the PDF, or an error.
 
     Pending response includes retry_after_ms so the frontend can implement

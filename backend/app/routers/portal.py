@@ -17,6 +17,7 @@ from app.core.database import get_db
 from app.models.base_models import ProfileCorrectionRequest, Student, Class, AcademicYear, Attendance, Exam, Enrollment
 from app.routers.auth import CurrentUser, require_role
 from app.services import academic_year_service, fee_service, attendance_service, marks_service, report_card_service
+from app.services.calendar_service import count_working_days_for_month
 from app.services.homework_service import homework_service
 from app.schemas.homework import HomeworkCompletionCreate
 from app.pdf.marksheet_pdf import render_marksheet_pdf

@@ -32,6 +32,7 @@ from app.schemas.fee import (
     PaymentCreate, PaymentHistoryOut, PaymentOut,
     StudentLedger,
 )
+from app.pdf import pdf_cache
 from app.services import fee_service
 
 router = APIRouter(prefix="/api/v1/fees", tags=["Fees"])
@@ -40,6 +41,7 @@ def _invalidate_fee_caches() -> None:
     response_cache.invalidate_prefix("defaulters:")
     response_cache.invalidate_prefix("dashboard_stats:")
     response_cache.invalidate_prefix("collection-summary:")
+    pdf_cache.invalidate_prefix("pdf:report:defaulter")
 
 
 # ---------------------------------------------------------------------------

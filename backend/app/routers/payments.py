@@ -99,6 +99,12 @@ def get_payment_history(
     user: CurrentUser = Depends(require_role("admin", "parent", "student")),
 ):
     ensure_student_access(db, user, student_id)
+    from datetime import datetime
+    from decimal import Decimal
+    from sqlalchemy import or_
+    from app.models.base_models import FeePayment, Enrollment
+    from app.pdf.report_pdf import get_period_label
+
     orders = (
         db.query(OnlinePaymentOrder)
         .outerjoin(StudentFee, StudentFee.id == OnlinePaymentOrder.student_fee_id)
@@ -106,15 +112,96 @@ def get_payment_history(
         .order_by(OnlinePaymentOrder.created_at.desc(), OnlinePaymentOrder.id.desc())
         .all()
     )
-    return [
-        OnlinePaymentOrderOut.model_validate(order).model_copy(
+
+    history_items: list[OnlinePaymentOrderOut] = []
+    seen_online_receipts: set[str] = set()
+
+    for order in orders:
+        receipt_no = payment_service.get_order_receipt_summary(db, order.id)
+        payment_id = None
+        period_lbl = None
+        mode = "online"
+
+        if order.status == "paid":
+            first_pay = (
+                db.query(FeePayment)
+                .filter(FeePayment.online_order_id == order.id)
+                .order_by(FeePayment.id)
+                .first()
+            )
+            if first_pay:
+                payment_id = first_pay.id
+                mode = first_pay.mode or "online"
+                period_lbl = get_period_label(first_pay.months_covered, order.payment_option)
+                if first_pay.receipt_number:
+                    seen_online_receipts.add(first_pay.receipt_number)
+            else:
+                period_lbl = get_period_label(None, order.payment_option)
+        else:
+            period_lbl = get_period_label(None, order.payment_option)
+
+        item = OnlinePaymentOrderOut.model_validate(order).model_copy(
             update={
                 "student_id": order.student_id or (order.student_fee.student_id if order.student_fee else None),
-                "receipt_number": payment_service.get_order_receipt_summary(db, order.id),
+                "receipt_number": receipt_no,
+                "payment_id": payment_id,
+                "period_label": period_lbl,
+                "mode": mode,
             }
         )
-        for order in orders
+        history_items.append(item)
+
+    sf_ids = [
+        sf.id
+        for sf in db.query(StudentFee)
+        .outerjoin(Enrollment, Enrollment.id == StudentFee.enrollment_id)
+        .filter(or_(StudentFee.student_id == student_id, Enrollment.student_id == student_id))
+        .all()
     ]
+
+    if sf_ids:
+        manual_payments = (
+            db.query(FeePayment)
+            .filter(FeePayment.student_fee_id.in_(sf_ids), FeePayment.online_order_id.is_(None))
+            .order_by(FeePayment.payment_date.desc(), FeePayment.id.desc())
+            .all()
+        )
+
+        grouped_manual: dict[str, list[FeePayment]] = {}
+        for p in manual_payments:
+            key = p.receipt_number or f"manual-{p.id}"
+            if key not in seen_online_receipts:
+                grouped_manual.setdefault(key, []).append(p)
+
+        for key, p_group in grouped_manual.items():
+            first = p_group[0]
+            total_amt = Decimal(str(sum(p.amount_paid for p in p_group)))
+            p_date = first.payment_date
+            dt = datetime(p_date.year, p_date.month, p_date.day) if p_date else None
+
+            manual_item = OnlinePaymentOrderOut(
+                id=first.id,
+                student_id=student_id,
+                scope="manual",
+                payment_option=str(first.months_covered) if first.months_covered else None,
+                razorpay_order_id=first.receipt_number or f"MANUAL-{first.id}",
+                amount=total_amt,
+                net_amount=total_amt,
+                platform_charge=Decimal("0.00"),
+                gross_amount=total_amt,
+                currency="INR",
+                status="paid",
+                created_at=dt,
+                paid_at=dt,
+                receipt_number=first.receipt_number,
+                payment_id=first.id,
+                period_label=get_period_label(first.months_covered),
+                mode=first.mode or "Cash",
+            )
+            history_items.append(manual_item)
+
+    history_items.sort(key=lambda x: x.created_at or datetime.min, reverse=True)
+    return history_items
 
 
 @public_router.post("/webhook")

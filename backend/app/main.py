@@ -292,12 +292,13 @@ async def request_context_middleware(request: Request, call_next):
         )
     return response
 
-# ── Public routes (no auth required) ─────────────────────────────────────────
+# ── Public / Self-authenticating routes ──────────────────────────────────────
 app.include_router(auth.router)
 app.include_router(student_auth.router)
 app.include_router(pdf.router)
 app.include_router(yearend.public_router)
 app.include_router(payments.public_router)
+app.include_router(homework.router)
 
 # ── Protected routes (JWT Bearer token required) ──────────────────────────────
 _auth = [Depends(get_current_user)]
@@ -305,7 +306,6 @@ _auth = [Depends(get_current_user)]
 app.include_router(students.router,     dependencies=_auth)
 app.include_router(setup.router,        dependencies=_auth)
 app.include_router(fees.router,         dependencies=_auth)
-app.include_router(homework.router,     dependencies=_auth)   # NEW
 app.include_router(imports.router,      dependencies=_auth)
 app.include_router(jobs.router,         dependencies=_auth)
 app.include_router(marks.router,        dependencies=_auth)

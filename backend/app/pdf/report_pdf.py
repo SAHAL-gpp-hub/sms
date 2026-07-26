@@ -15,7 +15,7 @@ from app.models.base_models import (
 )
 from app.pdf import pdf_cache
 from app.services.attendance_service import get_monthly_summary
-from app.services.fee_service import get_defaulters
+from app.services.fee_service import get_defaulters, get_collection_summary
 from app.services.marks_service import get_class_results, get_subjects
 
 logger = logging.getLogger("sms.pdf")
@@ -58,6 +58,27 @@ def _logo_b64() -> str:
     except OSError as exc:
         logger.warning("Could not read logo at %s: %s — templates will fall back.", path, exc)
         return ""
+
+
+def get_period_label(months_covered: int | None = None, payment_option: str | None = None) -> str:
+    months = months_covered
+    if months is None and payment_option and str(payment_option).isdigit():
+        months = int(payment_option)
+
+    if months == 1:
+        return "1 Month (Monthly)"
+    elif months == 3:
+        return "3 Months (Quarterly)"
+    elif months == 6:
+        return "6 Months (Half-Yearly)"
+    elif months == 9:
+        return "9 Months (3 Quarters)"
+    elif months == 12:
+        return "12 Months (Full Year)"
+    elif months and months > 0:
+        return f"{months} Months"
+    else:
+        return "Custom Payment"
 
 
 # ── Fix 4 helper: merge multiple single-page PDFs into one document ──────────
@@ -105,12 +126,17 @@ def render_defaulter_report(
         academic_year_id=academic_year_id,
         link_legacy=False,
     )
+    summary = get_collection_summary(
+        db,
+        class_id=class_id,
+        academic_year_id=academic_year_id,
+    )
     year = db.query(AcademicYear).filter_by(is_current=True).first()
     cls = db.query(Class).filter_by(id=class_id).first() if class_id else None
 
-    total_outstanding = sum(d["balance"] for d in defaulters)
-    total_collected   = sum(d["total_paid"] for d in defaulters)
-    total_due         = sum(d["total_due"] for d in defaulters)
+    total_outstanding = float(summary.get("total_balance", sum(d["balance"] for d in defaulters)))
+    total_collected   = float(summary.get("total_paid", sum(d["total_paid"] for d in defaulters)))
+    total_due         = float(summary.get("total_due", sum(d["total_due"] for d in defaulters)))
 
     # Group by class for the per-grade sections in the report.
     grouped: list[dict] = []
@@ -347,6 +373,22 @@ def render_fee_receipt_pdf(db: Session, payment_id: int) -> bytes | None:
         paid = paid_sums.get(sf.id, 0.0)
         total_balance_after += max(0.0, float(sf.net_amount) - paid)
 
+    # ── Billing period lookup ──────────────────────────────────────────
+    months_covered = getattr(payment, 'months_covered', None)
+    if months_covered is None:
+        for p in sibling_payments:
+            if getattr(p, 'months_covered', None):
+                months_covered = p.months_covered
+                break
+
+    if months_covered is None and payment.online_order_id:
+        from app.models.base_models import OnlinePaymentOrder
+        order = db.query(OnlinePaymentOrder).filter_by(id=payment.online_order_id).first()
+        if order and order.payment_option and str(order.payment_option).isdigit():
+            months_covered = int(order.payment_option)
+
+    period_label = get_period_label(months_covered)
+
     # ── Render consolidated receipt ───────────────────────────────────
     template = _env.get_template("fee_receipt_template.html")
     html = template.render(
@@ -357,6 +399,7 @@ def render_fee_receipt_pdf(db: Session, payment_id: int) -> bytes | None:
             "gr_number": student.gr_number or "—",
             "class_name": f"{cls.name}-{cls.division}" if cls else "—",
             "mode": payment.mode or "—",
+            "period": period_label,
             "fee_items": [
                 {
                     "fee_head": a["fee_head_name"],

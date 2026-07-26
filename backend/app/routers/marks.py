@@ -23,6 +23,7 @@ from app.routers.auth import (
     ensure_class_access,
     ensure_student_access,
     ensure_subject_assignment_access,
+    get_current_user,
     require_role,
 )
 from app.schemas.marks import (
@@ -55,7 +56,7 @@ def get_subjects(
     standard:         Optional[int]  = Query(None),
     include_inactive: bool           = Query(False),
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("admin", "teacher")),
+    current_user: CurrentUser = Depends(get_current_user),
 ):
     if class_id:
         ensure_class_access(current_user, class_id)
@@ -91,7 +92,7 @@ def get_subjects(
             }
             subjects = [s for s in subjects if s.id in allowed_subject_ids]
         return subjects
-    return []
+    return marks_service.get_subjects(db, None, include_inactive)
 
 
 @router.post("/subjects", response_model=SubjectOut, status_code=201)

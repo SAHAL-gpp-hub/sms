@@ -98,6 +98,23 @@ export default function PortalFees() {
   const [paymentHistory, setPaymentHistory] = useState([])
   const [payOptions, setPayOptions] = useState(null)
   const [selectedOption, setSelectedOption] = useState(null)
+  const [downloadingId, setDownloadingId] = useState(null)
+
+  const handleDownloadReceipt = async (paymentId) => {
+    if (!paymentId) {
+      toast.error('Receipt unavailable for this transaction')
+      return
+    }
+    try {
+      setDownloadingId(paymentId)
+      await feeAPI.downloadReceipt(paymentId)
+    } catch (err) {
+      console.error('Failed to download receipt PDF:', err)
+      toast.error('Failed to download receipt PDF')
+    } finally {
+      setDownloadingId(null)
+    }
+  }
 
   const reloadLedger = useCallback(() => {
     setLoading(true); setError(false); setLedger(null)
@@ -441,28 +458,65 @@ export default function PortalFees() {
           <div style={{ fontSize:'10.5px', fontWeight:800, color:'#94a3b8', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'8px' }}>
             Payment History
           </div>
-          {paymentHistory.slice(0, 5).map(order => (
-            <div key={order.id} style={{ display:'flex', justifyContent:'space-between', gap:'10px', padding:'9px 0', borderTop:'1px solid #f1f5f9' }}>
+          {paymentHistory.map(order => (
+            <div key={order.id} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:'10px', padding:'10px 0', borderTop:'1px solid #f1f5f9' }}>
               <div>
-                <div style={{ fontSize:'13px', fontWeight:800, color:'#0f172a' }}>{fmt(order.gross_amount || order.amount)}</div>
+                <div style={{ fontSize:'13px', fontWeight:800, color:'#0f172a', display:'flex', alignItems:'center', gap:'8px', flexWrap:'wrap' }}>
+                  <span>{fmt(order.gross_amount || order.amount)}</span>
+                  {order.period_label && (
+                    <span style={{ fontSize:'11px', background:'#e2e8f0', color:'#334155', padding:'2px 8px', borderRadius:'4px', fontWeight:600 }}>
+                      {order.period_label}
+                    </span>
+                  )}
+                </div>
                 {order.platform_charge && Number(order.platform_charge) > 0 && (
-                  <div style={{ fontSize:'11px', color:'#64748b', fontWeight:700 }}>
+                  <div style={{ fontSize:'11px', color:'#64748b', fontWeight:700, marginTop:'2px' }}>
                     Fee {fmt(order.net_amount)} · Platform Charges {fmt(order.platform_charge)}
                   </div>
                 )}
-                <div style={{ fontSize:'11.5px', color:'#64748b' }}>{order.receipt_number || order.razorpay_order_id}</div>
+                <div style={{ fontSize:'11.5px', color:'#64748b', marginTop:'2px' }}>
+                  {order.receipt_number ? `Receipt: ${order.receipt_number}` : (order.razorpay_order_id || '—')}
+                  {order.mode ? ` · Mode: ${order.mode}` : ''}
+                </div>
               </div>
-              <span style={{
-                alignSelf:'center',
-                fontSize:'11px',
-                fontWeight:900,
-                borderRadius:'999px',
-                padding:'4px 9px',
-                color: order.status === 'paid' ? '#15803d' : order.status === 'failed' ? '#b91c1c' : '#92400e',
-                background: order.status === 'paid' ? '#dcfce7' : order.status === 'failed' ? '#fee2e2' : '#fef3c7',
-              }}>
-                {order.status}
-              </span>
+              <div style={{ display:'flex', alignItems:'center', gap:'8px', flexShrink:0 }}>
+                <span style={{
+                  fontSize:'11px',
+                  fontWeight:900,
+                  borderRadius:'999px',
+                  padding:'4px 9px',
+                  color: order.status === 'paid' ? '#15803d' : order.status === 'failed' ? '#b91c1c' : '#92400e',
+                  background: order.status === 'paid' ? '#dcfce7' : order.status === 'failed' ? '#fee2e2' : '#fef3c7',
+                }}>
+                  {order.status}
+                </span>
+                {order.status === 'paid' && (
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadReceipt(order.payment_id)}
+                    disabled={downloadingId === order.payment_id}
+                    title="Download PDF Receipt"
+                    style={{
+                      border: '1px solid #cbd5e1',
+                      background: 'white',
+                      color: '#0f172a',
+                      borderRadius: '8px',
+                      padding: '5px 10px',
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      cursor: downloadingId === order.payment_id ? 'wait' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                    }}
+                  >
+                    <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                    {downloadingId === order.payment_id ? 'Downloading…' : 'Receipt'}
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>

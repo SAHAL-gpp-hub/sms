@@ -27,7 +27,7 @@ from app.main import app
 from app.models.base_models import (
     AcademicYear, Class, Exam, FeeHead, FeePayment, FeeStructure, Student, StudentFee,
     AuthRefreshSession, GenderEnum, NotificationOutbox, StudentStatusEnum, Subject,
-    TeacherClassAssignment, User,
+    TeacherClassAssignment, User, Enrollment, EnrollmentStatusEnum,
 )
 
 # ── In-memory SQLite test database ────────────────────────────────────────────
@@ -118,6 +118,16 @@ def setup_database():
         parent_user_id=parent_u.id,
     )
     db.add(student)
+    db.flush()
+
+    enrollment = Enrollment(
+        student_id=student.id,
+        class_id=cls_a.id,
+        academic_year_id=year.id,
+        roll_number=1,
+        status=EnrollmentStatusEnum.active,
+    )
+    db.add(enrollment)
     db.flush()
 
     fee_head = FeeHead(name="Tuition Fee", frequency="Monthly", is_active=True)
@@ -875,3 +885,89 @@ class TestPublicEndpoints:
         res = client.get("/api/v1/yearend/current-year")
         assert res.status_code in (200, 404)
         assert res.status_code != 401
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 12. Report RBAC (Class Teacher vs Admin vs Subject-only Teacher)
+# ══════════════════════════════════════════════════════════════════════════════
+
+class TestReportRBAC:
+    def test_admin_can_generate_defaulter_token_for_all_or_any_class(self, client):
+        admin_tok = token(client, "admin@test.com", "admin1234")
+        classes = client.get("/api/v1/setup/classes", headers=auth(admin_tok)).json()
+        cls_a_id = next(c["id"] for c in classes if c["name"] == "5")
+
+        # All classes
+        res_all = client.get("/api/v1/pdf/token/report/defaulters", headers=auth(admin_tok))
+        assert res_all.status_code == 200
+
+        # Specific class
+        res_class = client.get("/api/v1/pdf/token/report/defaulters", params={"class_id": cls_a_id}, headers=auth(admin_tok))
+        assert res_class.status_code == 200
+
+    def test_teacher_can_generate_defaulter_token_only_for_assigned_class(self, client):
+        admin_tok = token(client, "admin@test.com", "admin1234")
+        teacher_a_tok = token(client, "teachera@test.com", "teacher1234")
+        classes = client.get("/api/v1/setup/classes", headers=auth(admin_tok)).json()
+        cls_a_id = next(c["id"] for c in classes if c["name"] == "5")
+        cls_b_id = next(c["id"] for c in classes if c["name"] == "6")
+
+        # Teacher A assigned to Class A as Class Teacher:
+        # Can generate for Class A:
+        res_a = client.get("/api/v1/pdf/token/report/defaulters", params={"class_id": cls_a_id}, headers=auth(teacher_a_tok))
+        assert res_a.status_code == 200
+
+        # Cannot generate for all classes:
+        res_all = client.get("/api/v1/pdf/token/report/defaulters", headers=auth(teacher_a_tok))
+        assert res_all.status_code == 422
+
+        # Cannot generate for Class B:
+        res_b = client.get("/api/v1/pdf/token/report/defaulters", params={"class_id": cls_b_id}, headers=auth(teacher_a_tok))
+        assert res_b.status_code == 403
+
+    def test_teacher_reports_restricted_to_class_teacher(self, client):
+        admin_tok = token(client, "admin@test.com", "admin1234")
+        teacher_a_tok = token(client, "teachera@test.com", "teacher1234")
+        teacher_b_tok = token(client, "teacherb@test.com", "teacher1234")
+        classes = client.get("/api/v1/setup/classes", headers=auth(admin_tok)).json()
+        cls_a_id = next(c["id"] for c in classes if c["name"] == "5")
+        exams = client.get("/api/v1/marks/exams", params={"class_id": cls_a_id, "academic_year_id": 1}, headers=auth(admin_tok)).json()
+        exam_id = exams[0]["id"]
+
+        # Teacher A (Class Teacher for Class A) can access Class A reports
+        res_att_a = client.get("/api/v1/pdf/token/report/attendance", params={"class_id": cls_a_id, "year": 2025, "month": 6}, headers=auth(teacher_a_tok))
+        assert res_att_a.status_code == 200
+
+        res_res_a = client.get("/api/v1/pdf/token/report/results", params={"class_id": cls_a_id, "exam_id": exam_id}, headers=auth(teacher_a_tok))
+        assert res_res_a.status_code == 200
+
+        res_ms_a = client.get(f"/api/v1/pdf/token/marksheet/class/{cls_a_id}", params={"exam_id": exam_id}, headers=auth(teacher_a_tok))
+        assert res_ms_a.status_code == 200
+
+        # Teacher B (NOT Class Teacher for Class A) cannot access Class A reports
+        res_att_b = client.get("/api/v1/pdf/token/report/attendance", params={"class_id": cls_a_id, "year": 2025, "month": 6}, headers=auth(teacher_b_tok))
+        assert res_att_b.status_code == 403
+
+        res_res_b = client.get("/api/v1/pdf/token/report/results", params={"class_id": cls_a_id, "exam_id": exam_id}, headers=auth(teacher_b_tok))
+        assert res_res_b.status_code == 403
+
+        res_ms_b = client.get(f"/api/v1/pdf/token/marksheet/class/{cls_a_id}", params={"exam_id": exam_id}, headers=auth(teacher_b_tok))
+        assert res_ms_b.status_code == 403
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 13. Portal Attendance Summary endpoint test
+# ══════════════════════════════════════════════════════════════════════════════
+
+class TestPortalAttendanceSummary:
+    def test_student_and_parent_can_get_attendance_summary_without_500(self, client):
+        student_tok = token(client, "student@test.com", "student1234")
+        parent_tok = token(client, "parent@test.com", "parent1234")
+
+        res_student = client.get("/api/v1/portal/me/attendance/summary", headers=auth(student_tok))
+        assert res_student.status_code == 200
+        assert isinstance(res_student.json(), list)
+
+        res_parent = client.get("/api/v1/portal/me/attendance/summary", headers=auth(parent_tok))
+        assert res_parent.status_code == 200
+        assert isinstance(res_parent.json(), list)

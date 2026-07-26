@@ -241,15 +241,20 @@ def seed_subjects(db: Session, class_id: int) -> int:
     return count
 
 
-def get_subjects(db: Session, class_id: int, include_inactive: bool = False):
-    q = db.query(Subject).filter_by(class_id=class_id)
+def get_subjects(db: Session, class_id: Optional[int] = None, include_inactive: bool = False):
+    q = db.query(Subject)
+    if class_id is not None:
+        q = q.filter_by(class_id=class_id)
     if not include_inactive:
         try:
             q = q.filter(Subject.is_active == True)  # noqa: E712
             return q.order_by(Subject.id).all()
         except (OperationalError, ProgrammingError):
             db.rollback()
-            return db.query(Subject).filter_by(class_id=class_id).order_by(Subject.id).all()
+            q2 = db.query(Subject)
+            if class_id is not None:
+                q2 = q2.filter_by(class_id=class_id)
+            return q2.order_by(Subject.id).all()
     return q.order_by(Subject.id).all()
 
 

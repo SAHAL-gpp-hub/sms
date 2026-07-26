@@ -9,13 +9,15 @@ import { useAcademicYear } from '../../contexts/academicYearContext'
 import { PageHeader, SectionPanel, EmptyState, ConfirmModal, StatusBadge } from '../../components/UI'
 
 // Tinted KPI card — soft background block, muted uppercase label, bold colored value
-function KpiTintCard({ label, value, tint, valueColor }) {
+function KpiTintCard({ label, value, tint, valueColor, borderColor }) {
   return (
     <div
       style={{
         padding: '18px 20px',
         borderRadius: '16px',
         background: tint,
+        border: `1px solid ${borderColor || 'var(--border-default, #e2e8f0)'}`,
+        boxShadow: '0 1px 3px rgba(0, 0, 0, 0.03)',
         minWidth: 0,
       }}
     >
@@ -152,25 +154,29 @@ export default function HomeworkList() {
         <KpiTintCard
           label="Total Assignments"
           value={homeworkQuery.isLoading ? '—' : metrics.total}
-          tint="rgba(99, 102, 241, 0.08)"
+          tint="rgba(99, 102, 241, 0.05)"
+          borderColor="rgba(99, 102, 241, 0.25)"
           valueColor="var(--brand-600, #4f46e5)"
         />
         <KpiTintCard
           label="Published"
           value={homeworkQuery.isLoading ? '—' : metrics.published}
-          tint="rgba(34, 197, 94, 0.08)"
+          tint="rgba(34, 197, 94, 0.05)"
+          borderColor="rgba(34, 197, 94, 0.25)"
           valueColor="var(--success-600, #16a34a)"
         />
         <KpiTintCard
           label="High Priority"
           value={homeworkQuery.isLoading ? '—' : metrics.urgent}
-          tint="rgba(239, 68, 68, 0.08)"
+          tint="rgba(239, 68, 68, 0.05)"
+          borderColor="rgba(239, 68, 68, 0.25)"
           valueColor="var(--danger-600, #dc2626)"
         />
         <KpiTintCard
           label="Drafts"
           value={homeworkQuery.isLoading ? '—' : metrics.drafts}
-          tint="var(--surface-1, #f8fafc)"
+          tint="var(--surface-0, #ffffff)"
+          borderColor="var(--border-default, #e2e8f0)"
           valueColor="var(--gray-600, #475569)"
         />
       </div>

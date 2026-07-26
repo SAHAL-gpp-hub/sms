@@ -558,8 +558,9 @@ export function Field({ label, required, error, hint, children }) {
 }
 
 // ── Status Badge ──────────────────────────────────────────────────────────
-export function StatusBadge({ status }) {
+export function StatusBadge({ status, children }) {
   const map = {
+    // Enrollment / Student Statuses
     'Active':      { cls: 'badge-success', dot: '#22c55e', label: 'Active' },
     'TC_Issued':   { cls: 'badge-warning', dot: '#f59e0b', label: 'TC Issued' },
     'TC Issued':   { cls: 'badge-warning', dot: '#f59e0b', label: 'TC Issued' },
@@ -570,12 +571,32 @@ export function StatusBadge({ status }) {
     'On_Hold':     { cls: 'badge-warning', dot: '#d97706', label: 'On Hold' },
     'Detained':    { cls: 'badge-danger',  dot: '#dc2626', label: 'Detained' },
     'Provisional': { cls: 'badge-neutral', dot: '#8b5cf6', label: 'Provisional' },
+
+    // Generic / Homework / Portal Statuses & Priorities
+    'success':   { cls: 'badge-success', dot: '#22c55e', label: 'Success' },
+    'published': { cls: 'badge-success', dot: '#22c55e', label: 'Published' },
+    'completed': { cls: 'badge-success', dot: '#22c55e', label: 'Completed' },
+    'error':     { cls: 'badge-danger',  dot: '#ef4444', label: 'Error' },
+    'danger':    { cls: 'badge-danger',  dot: '#ef4444', label: 'Danger' },
+    'urgent':    { cls: 'badge-danger',  dot: '#ef4444', label: 'Urgent' },
+    'high':      { cls: 'badge-danger',  dot: '#ef4444', label: 'High' },
+    'overdue':   { cls: 'badge-danger',  dot: '#ef4444', label: 'Overdue' },
+    'warning':   { cls: 'badge-warning', dot: '#f59e0b', label: 'Warning' },
+    'medium':    { cls: 'badge-warning', dot: '#f59e0b', label: 'Medium' },
+    'pending':   { cls: 'badge-warning', dot: '#f59e0b', label: 'Pending' },
+    'info':      { cls: 'badge-info',    dot: '#3b82f6', label: 'Info' },
+    'normal':    { cls: 'badge-info',    dot: '#3b82f6', label: 'Normal' },
+    'low':       { cls: 'badge-info',    dot: '#3b82f6', label: 'Low' },
+    'neutral':   { cls: 'badge-neutral', dot: '#94a3b8', label: 'Neutral' },
+    'draft':     { cls: 'badge-neutral', dot: '#94a3b8', label: 'Draft' },
   }
-  const s = map[status] || { cls: 'badge-neutral', dot: '#94a3b8', label: status }
+  const key = String(status || '').toLowerCase()
+  const s = map[status] || map[key] || { cls: 'badge-neutral', dot: '#94a3b8', label: status }
+  const content = children ?? (s.label || status)
   return (
     <span className={`badge ${s.cls}`}>
       <span style={{ width: '5px', height: '5px', background: s.dot, borderRadius: '50%', flexShrink: 0 }} />
-      {s.label}
+      {content}
     </span>
   )
 }

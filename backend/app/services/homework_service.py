@@ -207,7 +207,7 @@ class HomeworkService:
         if cursor:
             stmt = stmt.where(Homework.id < cursor)
 
-        stmt = stmt.order_by(Homework.due_date.desc(), Homework.id.desc()).limit(limit + 1)
+        stmt = stmt.order_by(Homework.created_at.desc(), Homework.id.desc()).limit(limit + 1)
         results = db.execute(stmt).unique().scalars().all()
 
         has_more = len(results) > limit
@@ -357,7 +357,7 @@ class HomeworkService:
         if subject_id:
             stmt = stmt.where(Homework.subject_id == subject_id)
 
-        stmt = stmt.order_by(Homework.due_date.asc())
+        stmt = stmt.order_by(Homework.created_at.desc(), Homework.id.desc())
         homework_list = db.execute(stmt).unique().scalars().all()
 
         if not homework_list:
