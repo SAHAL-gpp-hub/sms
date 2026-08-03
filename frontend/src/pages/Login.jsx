@@ -144,7 +144,7 @@ export default function Login() {
         const r = await authAPI.verify2FA(challengeId, otp)
         setToken(r.data.access_token)
         setAuthUser(normalizeAuthUser(r.data))
-        navigate(r.data.role === 'student' || r.data.role === 'parent' ? '/portal' : '/')
+        navigate(r.data.role === 'parent' ? '/portal' : '/')
       } else {
         const r = await authAPI.login(email, password)
         if (r.data?.requires_2fa) {
@@ -152,7 +152,7 @@ export default function Login() {
         }
         setToken(r.data.access_token)
         setAuthUser(normalizeAuthUser(r.data))
-        navigate(r.data.role === 'student' || r.data.role === 'parent' ? '/portal' : '/')
+        navigate(r.data.role === 'parent' ? '/portal' : '/')
       }
     } catch (err) { setError(extractError(err)) }
     finally { setLoading(false) }
@@ -161,7 +161,6 @@ export default function Login() {
   const ROLES = [
     { role:'ADMIN',   label:'Admin',   Icon:AdminIcon,   color:'#16a34a', bg:'rgba(22,163,74,0.1)',   border:'rgba(22,163,74,0.25)' },
     { role:'TEACHER', label:'Teacher', Icon:TeacherIcon, color:'#16a34a', bg:'rgba(22,163,74,0.1)',   border:'rgba(22,163,74,0.25)' },
-    { role:'STUDENT', label:'Student', Icon:StudentIcon, color:'#d97706', bg:'rgba(217,119,6,0.1)',   border:'rgba(217,119,6,0.25)' },
     { role:'PARENT',  label:'Parent',  Icon:ParentIcon,  color:'#7c3aed', bg:'rgba(124,58,237,0.1)',  border:'rgba(124,58,237,0.25)' },
   ]
 

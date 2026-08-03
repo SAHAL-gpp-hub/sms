@@ -21,7 +21,7 @@ from app.services.notification_service import process_pending_notifications, pro
 
 router = APIRouter(prefix="/api/v1/admin", tags=["Admin Users"])
 
-VALID_ROLES = {"admin", "teacher", "student", "parent"}
+VALID_ROLES = {"admin", "teacher", "parent"}
 CORRECTION_FIELDS = {
     "name_en", "name_gu", "dob", "contact", "address",
     "father_name", "mother_name", "guardian_email", "guardian_phone",
@@ -41,7 +41,7 @@ class AdminUserCreate(BaseModel):
     @classmethod
     def validate_role(cls, value: str) -> str:
         if value not in VALID_ROLES:
-            raise ValueError("Role must be admin, teacher, student, or parent")
+            raise ValueError("Role must be admin, teacher, or parent")
         return value
 
 
@@ -656,10 +656,7 @@ def link_portal_user(
     student = db.query(Student).filter_by(id=data.student_id).first()
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
-    if data.role == "student":
-        student.student_user_id = user.id
-    else:
-        student.parent_user_id = user.id
+    student.parent_user_id = user.id
     db.commit()
     return {"message": "Portal account linked successfully"}
 
@@ -671,7 +668,7 @@ def list_portal_accounts(
 ):
     return (
         db.query(User)
-        .filter(User.role.in_(["student", "parent"]))
+        .filter(User.role == "parent")
         .order_by(User.name)
         .all()
     )
@@ -681,21 +678,22 @@ def list_portal_accounts(
 # Portal account auto-generation helpers
 # ─────────────────────────────────────────────────────────────────────────────
 
-class UnlinkedStudentItem(BaseModel):
+class UnlinkedParentActivationItem(BaseModel):
     id: int
     student_id: str
     name_en: str
     class_id: Optional[int]
-    has_student_account: bool
     has_parent_account: bool
-    has_student_email: bool = False
     has_guardian_email: bool = False
-    student_activation_status: Optional[str] = None
     parent_activation_status: Optional[str] = None
     failed_activation_attempts: int = 0
     last_activation_sent_at: Optional[str] = None
 
     model_config = {"from_attributes": True}
+
+
+# Alias for backward compatibility
+UnlinkedStudentItem = UnlinkedParentActivationItem
 
 
 class LinkStatusResponse(BaseModel):
@@ -704,12 +702,12 @@ class LinkStatusResponse(BaseModel):
     students_without_portal_account: int
     students_with_parent_account: int
     students_without_parent_account: int
-    unlinked_students: list[UnlinkedStudentItem]
+    unlinked_students: list[UnlinkedParentActivationItem]
 
 
 class BulkGenerateRequest(BaseModel):
     academic_year_id: Optional[int] = None
-    include_students: bool = True
+    include_students: bool = False
     include_parents: bool = True
 
 
@@ -730,13 +728,13 @@ class SingleGenerateResult(BaseModel):
 
 
 class AdminActivationResendRequest(BaseModel):
-    account_type: str
+    account_type: str = "parent"
 
     @field_validator("account_type")
     @classmethod
     def validate_account_type(cls, value: str) -> str:
-        if value not in {"student", "parent"}:
-            raise ValueError("Account type must be student or parent")
+        if value not in {"parent"}:
+            raise ValueError("Account type must be parent")
         return value
 
 
@@ -755,7 +753,7 @@ class BulkPortalInviteRequest(BaseModel):
     student_ids: list[int] = []
     class_name: Optional[str] = None
     section: Optional[str] = None
-    account_types: list[str] = ["student", "parent"]
+    account_types: list[str] = ["parent"]
 
     @field_validator("target")
     @classmethod
@@ -774,10 +772,10 @@ class BulkPortalInviteRequest(BaseModel):
     @field_validator("account_types")
     @classmethod
     def validate_account_types(cls, value: list[str]) -> list[str]:
-        invalid = [item for item in value if item not in {"student", "parent"}]
+        invalid = [item for item in value if item not in {"parent"}]
         if invalid:
-            raise ValueError("Account types must be student or parent")
-        return value or ["student", "parent"]
+            raise ValueError("Account type must be parent")
+        return value or ["parent"]
 
 
 class BulkPortalInviteResponse(BaseModel):
@@ -819,7 +817,6 @@ def get_link_status(
     students = query.order_by(Student.name_en).all()
 
     total = len(students)
-    with_student = sum(1 for s in students if s.student_user_id is not None)
     with_parent = sum(1 for s in students if s.parent_user_id is not None)
     activation_rows = (
         db.query(StudentActivationRequest)
@@ -839,7 +836,6 @@ def get_link_status(
         values = [
             row.created_at
             for row in (
-                latest_by_student_type.get((student_id, "student")),
                 latest_by_student_type.get((student_id, "parent")),
             )
             if row is not None and row.created_at is not None
@@ -848,20 +844,13 @@ def get_link_status(
         return latest.isoformat() if latest else None
 
     unlinked = [
-        UnlinkedStudentItem(
+        UnlinkedParentActivationItem(
             id=s.id,
             student_id=s.student_id,
             name_en=s.name_en,
             class_id=s.class_id,
-            has_student_account=s.student_user_id is not None,
             has_parent_account=s.parent_user_id is not None,
-            has_student_email=bool(s.student_email),
             has_guardian_email=bool(s.guardian_email),
-            student_activation_status=(
-                latest_by_student_type.get((s.id, "student")).status
-                if latest_by_student_type.get((s.id, "student"))
-                else None
-            ),
             parent_activation_status=(
                 latest_by_student_type.get((s.id, "parent")).status
                 if latest_by_student_type.get((s.id, "parent"))
@@ -871,13 +860,13 @@ def get_link_status(
             last_activation_sent_at=latest_sent_at(s.id),
         )
         for s in students
-        if s.student_user_id is None or s.parent_user_id is None
+        if s.parent_user_id is None
     ]
 
     return LinkStatusResponse(
         total_active_students=total,
-        students_with_portal_account=with_student,
-        students_without_portal_account=total - with_student,
+        students_with_portal_account=with_parent,
+        students_without_portal_account=total - with_parent,
         students_with_parent_account=with_parent,
         students_without_parent_account=total - with_parent,
         unlinked_students=unlinked,
@@ -907,7 +896,7 @@ def bulk_generate_portal_accounts(
 )
 def generate_portal_accounts_for_student(
     student_id: int,
-    include_students: bool = Query(True),
+    include_students: bool = Query(False),
     include_parents: bool = Query(True),
     db: Session = Depends(get_db),
     _: CurrentUser = Depends(require_role("admin")),
@@ -961,9 +950,9 @@ def unlink_parent_from_student(
 
 @router.post(
     "/portal/resend-activation/{student_id}",
-    summary="Send an activation OTP to a student or parent contact",
+    summary="Send an activation OTP to a parent contact",
 )
-def resend_activation_for_student(
+def resend_activation_for_guardian(
     student_id: int,
     data: AdminActivationResendRequest,
     background_tasks: BackgroundTasks,
@@ -973,19 +962,23 @@ def resend_activation_for_student(
     student = db.query(Student).filter_by(id=student_id).first()
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
-    email = student.student_email if data.account_type == "student" else student.guardian_email
+    email = student.guardian_email
     if not email:
-        raise HTTPException(status_code=422, detail=f"{data.account_type.title()} email is missing for this student")
+        raise HTTPException(status_code=422, detail="Guardian email is missing for this student")
     result = student_activation_service.start_activation(
         db,
         student.student_id,
         email,
-        data.account_type,
+        "parent",
         None,
         "admin-resend",
     )
     background_tasks.add_task(process_pending_notifications_once)
     return result
+
+
+# Backward-compatible function alias
+resend_activation_for_student = resend_activation_for_guardian
 
 
 @router.post(
@@ -1024,16 +1017,15 @@ def bulk_invite_portal_accounts(
     skipped_no_email = 0
     candidates: list[tuple[Student, str]] = []
     for student in students:
-        for account_type in data.account_types:
-            has_account = student.student_user_id is not None if account_type == "student" else student.parent_user_id is not None
-            email = student.student_email if account_type == "student" else student.guardian_email
-            if has_account:
-                already_linked_count += 1
-                continue
-            if not email:
-                skipped_no_email += 1
-                continue
-            candidates.append((student, account_type))
+        has_account = student.parent_user_id is not None
+        email = student.guardian_email
+        if has_account:
+            already_linked_count += 1
+            continue
+        if not email:
+            skipped_no_email += 1
+            continue
+        candidates.append((student, "parent"))
 
     sent = 0
     failed = 0

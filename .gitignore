@@ -27,6 +27,10 @@ sms_tests/venv/
 sms_tests/reports/
 backups/runtime/
 
+# Logs and temporary databases
+compose.log
+*.db
+
 # AI / tooling files
 .cursorrules
 .codex/

@@ -45,11 +45,11 @@ class EmailOTPProvider:
     provider_name = "email"
 
     def enqueue_otp(self, db: Session, destination: str, otp: str, context: dict) -> NotificationOutbox:
-        account_label = "student" if context.get("account_type") == "student" else "parent"
-        subject = "Your school portal activation code"
+        account_label = "parent"
+        subject = "Your parent portal activation code"
         body = (
             f"Hello {context.get('name', 'there')},\n\n"
-            f"Your {account_label} portal activation code is {otp}.\n"
+            f"Your parent portal activation code is {otp}.\n"
             f"This code expires in {settings.ACTIVATION_OTP_EXPIRE_MINUTES} minutes.\n\n"
             "If you did not request this, please ignore this message or contact the school office."
         )

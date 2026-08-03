@@ -94,7 +94,7 @@ const EMPTY_FORM = {
   name_en: '', name_gu: '', dob: '', gender: 'M',
   class_id: '', roll_number: '', gr_number: '',
   father_name: '', mother_name: '', contact: '',
-  student_email: '', student_phone: '',
+  student_phone: '',
   guardian_email: '', guardian_phone: '',
   address: '', category: 'GEN', aadhar_last4: '',
   admission_date: new Date().toISOString().split('T')[0],
@@ -231,7 +231,6 @@ export default function StudentForm() {
     if (!form.admission_date)       e.admission_date = 'Admission date is required'
     if (!form.contact || !/^\d{10}$/.test(form.contact)) e.contact = 'Must be exactly 10 digits'
     else if (form.contact.startsWith('0')) e.contact = 'Cannot start with 0'
-    if (form.student_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.student_email)) e.student_email = 'Enter a valid email'
     if (form.guardian_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.guardian_email)) e.guardian_email = 'Enter a valid email'
     if (isEdit && form.student_phone && !/^\d{10}$/.test(form.student_phone)) e.student_phone = 'Must be exactly 10 digits'
     if (isEdit && form.guardian_phone && !/^\d{10}$/.test(form.guardian_phone)) e.guardian_phone = 'Must be exactly 10 digits'
@@ -252,7 +251,6 @@ export default function StudentForm() {
         academic_year_id: parseInt(form.academic_year_id),
         roll_number: form.roll_number ? parseInt(form.roll_number) : null,
         aadhar_last4: form.aadhar_last4 || null,
-        student_email: form.student_email.trim().toLowerCase() || null,
         student_phone: isEdit
           ? ((useContactForStudentWhatsApp ? form.contact : form.student_phone) || null)
           : form.contact,
@@ -534,17 +532,8 @@ export default function StudentForm() {
             inputMode="tel"
           />
         </Field>
-        <Field label="Student Email" error={errors.student_email} hint="Used for student account activation">
-          <input
-            type="email"
-            className={`input${errors.student_email ? ' error' : ''}`}
-            value={form.student_email}
-            onChange={setField('student_email')}
-            placeholder="student@example.com"
-          />
-        </Field>
         {!isEdit && (
-          <Field label="WhatsApp Number" hint="In India, this is usually the same as contact for both student and guardian">
+          <Field label="WhatsApp Number" hint="In India, this is usually the same as contact for guardian">
             <input className="input" value={form.contact} readOnly />
           </Field>
         )}

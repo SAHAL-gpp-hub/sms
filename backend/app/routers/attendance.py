@@ -109,11 +109,7 @@ def get_monthly_summary(
         ensure_class_access(current_user, class_id)
         return attendance_service.get_monthly_summary(db, class_id, year, month)
 
-    allowed_ids = (
-        [current_user.linked_student_id]
-        if current_user.role == "student" and current_user.linked_student_id is not None
-        else current_user.linked_student_ids
-    )
+    allowed_ids = current_user.linked_student_ids
     target_id = student_id or (allowed_ids[0] if allowed_ids else None)
     if target_id is None or target_id not in allowed_ids:
         raise HTTPException(status_code=403, detail="You do not have access to this student")

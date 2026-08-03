@@ -1425,8 +1425,6 @@ function PortalLinkingTab() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px', marginBottom: '16px' }}>
               {[
                 { label: 'Total Students', value: linkStatus.total_active_students, color: 'var(--brand-600)' },
-                { label: 'Student Accounts', value: `${linkStatus.students_with_portal_account} / ${linkStatus.total_active_students}`,
-                  color: linkStatus.students_without_portal_account === 0 ? 'var(--success-600)' : 'var(--warning-600)' },
                 { label: 'Parent Accounts', value: `${linkStatus.students_with_parent_account} / ${linkStatus.total_active_students}`,
                   color: linkStatus.students_without_parent_account === 0 ? 'var(--success-600)' : 'var(--warning-600)' },
               ].map(stat => (
@@ -1480,7 +1478,7 @@ function PortalLinkingTab() {
                 </button>
               </div>
               <div style={{ fontSize: '11.5px', color: 'var(--text-tertiary)', marginTop: '6px', lineHeight: 1.5 }}>
-                Preview counts before queueing secure invite links for student and parent portal activation. Parent invites reuse an existing parent login when the guardian email already has one, then link this child to it.
+                Preview counts before queueing secure invite links for parent portal activation. Parent invites reuse an existing parent login when the guardian email already has one, then link this child to it.
               </div>
             </div>
 
@@ -1492,7 +1490,7 @@ function PortalLinkingTab() {
                 display: 'flex', alignItems: 'center', gap: '8px',
               }}>
                 <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
-                All active students have both student and parent portal accounts linked.
+                All active students have parent portal accounts linked.
               </div>
             )}
 
@@ -1536,7 +1534,6 @@ function PortalLinkingTab() {
                           <input type="checkbox" checked={allPageSelected} onChange={togglePageSelection} aria-label="Select visible students" />
                         </th>
                         <th>Student</th>
-                        <th>Student Account</th>
                         <th>Parent Account</th>
                         <th>Readiness</th>
                         <th style={{ textAlign: 'right' }}>Action</th>
@@ -1563,20 +1560,6 @@ function PortalLinkingTab() {
                           <td>
                             <span style={{
                               fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '20px',
-                              background: s.has_student_account ? 'var(--success-100)' : 'var(--warning-50)',
-                              color: s.has_student_account ? 'var(--success-700)' : 'var(--warning-700)',
-                              border: `1px solid ${s.has_student_account ? 'var(--success-200)' : '#fde68a'}`,
-                              display: 'inline-flex', alignItems: 'center', gap: '3px',
-                            }}>
-                              {s.has_student_account
-                                ? <><svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg> Linked</>
-                                : <><svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg> Not linked</>
-                              }
-                            </span>
-                          </td>
-                          <td>
-                            <span style={{
-                              fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '20px',
                               background: s.has_parent_account ? 'var(--success-100)' : 'var(--warning-50)',
                               color: s.has_parent_account ? 'var(--success-700)' : 'var(--warning-700)',
                               border: `1px solid ${s.has_parent_account ? 'var(--success-200)' : '#fde68a'}`,
@@ -1589,35 +1572,20 @@ function PortalLinkingTab() {
                             </span>
                           </td>
                           <td style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                            Student email: <strong>{s.has_student_email ? 'Yes' : 'No'}</strong><br />
                             Guardian email: <strong>{s.has_guardian_email ? 'Yes' : 'No'}</strong>
                             {!s.has_parent_account && s.has_guardian_email && (
                               <div style={{ color: 'var(--text-tertiary)', marginTop: '2px' }}>
                                 If this guardian email already has a parent login, the invite links this child to that same account.
                               </div>
                             )}
-                            {(s.student_activation_status || s.parent_activation_status) && (
+                            {s.parent_activation_status && (
                               <div style={{ color: 'var(--brand-600)', marginTop: '2px' }}>
-                                {s.student_activation_status || 'not sent'} / {s.parent_activation_status || 'not sent'}
+                                Status: {s.parent_activation_status}
                               </div>
                             )}
                           </td>
                           <td style={{ textAlign: 'right' }}>
                             <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-                              <button
-                                onClick={() => handleGenerateAccount(s, 'student')}
-                                disabled={generatingFor === `${s.id}-student` || s.has_student_account || !s.has_student_email}
-                                style={{
-                                  padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 700,
-                                  color: s.has_student_account || !s.has_student_email ? 'var(--gray-400)' : 'var(--brand-600)',
-                                  background: s.has_student_account || !s.has_student_email ? 'var(--gray-50)' : 'var(--brand-50)',
-                                  border: `1px solid ${s.has_student_account || !s.has_student_email ? 'var(--border-subtle)' : 'var(--brand-100)'}`,
-                                  cursor: s.has_student_account || !s.has_student_email ? 'not-allowed' : 'pointer',
-                                  fontFamily: 'var(--font-sans)',
-                                }}
-                              >
-                                {generatingFor === `${s.id}-student` ? <span className="spinner" style={{ width: '11px', height: '11px' }} /> : 'Student link'}
-                              </button>
                               <button
                                 onClick={() => handleGenerateAccount(s, 'parent')}
                                 disabled={generatingFor === `${s.id}-parent` || s.has_parent_account || !s.has_guardian_email}
@@ -1657,7 +1625,7 @@ function PortalLinkingTab() {
 
       {/* Explainer */}
       <div style={{ padding: '14px 16px', background: 'var(--brand-50)', border: '1px solid var(--brand-200)', borderRadius: '10px', marginBottom: '16px', fontSize: '13.5px', color: 'var(--brand-700)', lineHeight: 1.6 }}>
-        <strong>How portal activation works:</strong> Admins send invite links first. The invite opens activation directly, then OTP verifies the inbox before the student or parent creates a password.
+        <strong>How portal activation works:</strong> Admins send invite links first. The invite opens activation directly, then OTP verifies the inbox before the parent creates a password.
       </div>
 
       {/* Manual link form */}
@@ -1669,29 +1637,23 @@ function PortalLinkingTab() {
           <div>
             <label className="label" style={{ color: 'var(--brand-700)' }}>Account Role</label>
             <div style={{ display: 'flex', gap: '6px' }}>
-              {['student', 'parent'].map(r => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setForm(f => ({ ...f, role: r, user_id: '' }))}
-                  style={{
-                    flex: 1, padding: '9px', borderRadius: '8px', fontSize: '13px', fontWeight: 700,
-                    cursor: 'pointer', fontFamily: 'var(--font-sans)', transition: 'all 0.12s',
-                    background: form.role === r ? 'var(--brand-600)' : 'var(--surface-0)',
-                    color: form.role === r ? 'white' : 'var(--text-secondary)',
-                    border: `1.5px solid ${form.role === r ? 'var(--brand-600)' : 'var(--border-default)'}`,
-                    textTransform: 'capitalize',
-                  }}
-                >
-                  {r}
-                </button>
-              ))}
+              <button
+                type="button"
+                className="btn"
+                style={{
+                  flex: 1, padding: '9px', borderRadius: '8px', fontSize: '13px', fontWeight: 700,
+                  fontFamily: 'var(--font-sans)', background: 'var(--brand-600)', color: 'white',
+                  border: '1.5px solid var(--brand-600)', textTransform: 'capitalize',
+                }}
+              >
+                Parent
+              </button>
             </div>
           </div>
           <div>
-            <label className="label" style={{ color: 'var(--brand-700)' }}>Portal Account ({form.role})</label>
-            <select className="input" value={form.user_id} onChange={e => setForm(f => ({ ...f, user_id: e.target.value }))}>
-              <option value="">Select {form.role} account…</option>
+            <label className="label" style={{ color: 'var(--brand-700)' }}>Portal Account (Parent)</label>
+            <select className="input" value={form.user_id} onChange={e => setForm(f => ({ ...f, user_id: e.target.value, role: 'parent' }))}>
+              <option value="">Select Parent account…</option>
               {portalOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </div>

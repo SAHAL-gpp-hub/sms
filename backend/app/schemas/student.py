@@ -32,7 +32,6 @@ class StudentCreate(BaseModel):
     father_name:      str
     mother_name:      Optional[str]  = None
     contact:          str
-    student_email:    Optional[EmailStr] = None
     student_phone:    Optional[str]  = None
     guardian_email:   Optional[EmailStr] = None
     guardian_phone:   Optional[str]  = None
@@ -54,7 +53,7 @@ class StudentCreate(BaseModel):
             raise ValueError("Contact number must not start with 0")
         return v
 
-    @field_validator("student_email", "guardian_email")
+    @field_validator("guardian_email")
     @classmethod
     def normalize_email(cls, v):
         return str(v).strip().lower() if v is not None else v
@@ -112,7 +111,6 @@ class StudentUpdate(BaseModel):
     father_name:   Optional[str]              = None
     mother_name:   Optional[str]              = None
     contact:       Optional[str]              = None
-    student_email: Optional[EmailStr]         = None
     student_phone: Optional[str]              = None
     guardian_email: Optional[EmailStr]        = None
     guardian_phone: Optional[str]             = None
@@ -137,7 +135,7 @@ class StudentUpdate(BaseModel):
                 raise ValueError("Contact number must not start with 0")
         return v
 
-    @field_validator("student_email", "guardian_email")
+    @field_validator("guardian_email")
     @classmethod
     def normalize_email(cls, v):
         return str(v).strip().lower() if v is not None else v
@@ -197,7 +195,6 @@ class StudentOut(BaseModel):
     father_name:      str
     mother_name:      Optional[str]
     contact:          str
-    student_email:    Optional[str]
     student_phone:    Optional[str]
     guardian_email:   Optional[str]
     guardian_phone:   Optional[str]
@@ -211,7 +208,6 @@ class StudentOut(BaseModel):
     photo_path:       Optional[str] = None
     reason_for_leaving: Optional[str] = None
     previous_school:  Optional[str] = None
-    student_user_id:  Optional[int] = None
     parent_user_id:   Optional[int] = None
     current_enrollment_id: Optional[int] = None
     enrollment_history: list[dict] = Field(default_factory=list)

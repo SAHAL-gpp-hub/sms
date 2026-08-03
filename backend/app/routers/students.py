@@ -48,19 +48,6 @@ def list_students(
             offset=offset,
         )
         return {"items": items, "total": total, "limit": limit, "offset": offset}
-    if current_user.role == "student":
-        if current_user.linked_student_id is None:
-            return {"items": [], "total": 0, "limit": limit, "offset": offset}
-        items, total = student_service.get_students_page(
-            db=db,
-            student_ids=[current_user.linked_student_id],
-            search=search,
-            academic_year_id=academic_year_id,
-            branch_id=branch_id,
-            limit=limit,
-            offset=offset,
-        )
-        return {"items": items, "total": total, "limit": limit, "offset": offset}
     if current_user.role == "parent":
         if not current_user.linked_student_ids:
             return {"items": [], "total": 0, "limit": limit, "offset": offset}

@@ -179,10 +179,6 @@ def build_current_user(db: Session, user: User) -> CurrentUser:
             for a in assignments
             if a.subject_id is not None
         ]
-    elif user.role == "student":
-        student = db.query(Student).filter_by(student_user_id=user.id).first()
-        if student:
-            linked_student_id = student.id
     elif user.role == "parent":
         students = db.query(Student).filter_by(parent_user_id=user.id).all()
         linked_student_ids = [s.id for s in students]
@@ -457,12 +453,22 @@ def _authenticate_token(token: str, db: Session) -> CurrentUser:
     # PERF-05 FIX: Try to load CurrentUser from Redis cache.
     cached = _load_current_user_from_cache(user_id)
     if cached is not None and cached.is_active:
+        if cached.role == "student":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Student portal accounts are no longer supported.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
         return cached
 
     # Cache miss: query DB and populate cache for next request.
     user = db.query(User).filter_by(id=user_id, is_active=True).first()
-    if user is None:
-        raise credentials_exception
+    if user is None or user.role == "student":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Student portal accounts are no longer supported." if user and user.role == "student" else "Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     cu = build_current_user(db, user)
     _cache_current_user(user_id, cu)
     return cu
@@ -568,9 +574,6 @@ def ensure_student_access(db: Session, current_user: CurrentUser, student_id: in
         ).first()
         if not has_access:
             ensure_class_access(current_user, student.class_id)
-        return student
-    if current_user.role == "student" and current_user.linked_student_id == student_id:
-        return student
     if current_user.role == "parent" and student_id in current_user.linked_student_ids:
         return student
 

@@ -113,7 +113,7 @@ def _audit_activation_failed(
     )
 
 
-def _find_student(db: Session, identifier: str, email: str, account_type: str) -> Student | None:
+def _find_student(db: Session, identifier: str, email: str, account_type: str = "parent") -> Student | None:
     normalized_identifier = identifier.strip()
     digits = "".join(ch for ch in normalized_identifier if ch.isdigit())
     phone_candidate = digits[-10:] if len(digits) >= 10 else digits
@@ -133,10 +133,7 @@ def _find_student(db: Session, identifier: str, email: str, account_type: str) -
             Student.guardian_phone == phone_candidate,
         ),
     )
-    if account_type == "student":
-        query = query.filter(func.lower(Student.student_email) == normalized_email)
-    else:
-        query = query.filter(func.lower(Student.guardian_email) == normalized_email)
+    query = query.filter(func.lower(Student.guardian_email) == normalized_email)
     return query.first()
 
 
@@ -165,14 +162,12 @@ def _find_student_by_identifier(db: Session, identifier: str) -> Student | None:
     )
 
 
-def _activation_allowed(student: Student, account_type: str) -> bool:
-    if account_type == "student":
-        return student.student_user_id is None
+def _activation_allowed(student: Student, account_type: str = "parent") -> bool:
     return student.parent_user_id is None
 
 
-def _destination_for(student: Student, account_type: str) -> str | None:
-    return student.student_email if account_type == "student" else student.guardian_email
+def _destination_for(student: Student, account_type: str = "parent") -> str | None:
+    return student.guardian_email
 
 
 def _latest_otp(db: Session, request_id: int) -> OTPVerification | None:
@@ -568,72 +563,51 @@ def complete_registration(db: Session, activation_token: str, password: str) -> 
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student record not found.")
 
     try:
-        if account_type == "student":
-            if student.student_user_id is not None:
-                _audit_activation_failed(db, activation, "student account is already activated")
-                db.commit()
-                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Student account is already activated.")
-            existing = db.query(User).filter_by(email=activation.destination).first()
-            if existing:
-                _audit_activation_failed(
-                    db,
-                    activation,
-                    "student email is already in use",
-                    {"existing_user_id": existing.id, "existing_role": existing.role},
-                )
-                db.commit()
-                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This email is already in use.")
+        if student.parent_user_id is not None:
+            _audit_activation_failed(
+                db,
+                activation,
+                "parent account is already linked for this student",
+                {"existing_parent_user_id": student.parent_user_id},
+            )
+            db.commit()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Parent account is already linked for this student. Contact school admin to change linked account.")
+
+        user = db.query(User).filter_by(email=activation.destination).first()
+        if user and user.role != "parent":
+            _audit_activation_failed(
+                db,
+                activation,
+                "email is already used by another portal role",
+                {"existing_user_id": user.id, "existing_role": user.role},
+            )
+            db.commit()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This email is already used by another portal role.")
+        if user is None:
             user = User(
-                name=student.name_en,
+                name=student.father_name or f"Parent of {student.name_en}",
                 email=activation.destination,
                 password_hash=get_password_hash(password),
-                role="student",
+                role="parent",
                 is_active=True,
             )
             db.add(user)
             db.flush()
-            student.student_user_id = user.id
-            invalidate_current_user_cache(user.id)
-        else:
-            if student.parent_user_id is not None:
-                _audit_activation_failed(
-                    db,
-                    activation,
-                    "parent account is already linked for this student",
-                    {"existing_parent_user_id": student.parent_user_id},
-                )
-                db.commit()
-                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Parent account is already linked for this student.")
-            user = db.query(User).filter_by(email=activation.destination).first()
-            if user and user.role != "parent":
-                _audit_activation_failed(
-                    db,
-                    activation,
-                    "email is already used by another portal role",
-                    {"existing_user_id": user.id, "existing_role": user.role},
-                )
-                db.commit()
-                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This email is already used by another portal role.")
-            if user is None:
-                user = User(
-                    name=student.father_name or f"Parent of {student.name_en}",
-                    email=activation.destination,
-                    password_hash=get_password_hash(password),
-                    role="parent",
-                    is_active=True,
-                )
-                db.add(user)
-                db.flush()
-            student.parent_user_id = user.id
-            invalidate_current_user_cache(user.id)
+        student.parent_user_id = user.id
+        invalidate_current_user_cache(user.id)
 
         activation.status = "completed"
         activation.completed_at = now
         _audit(
             db,
-            AuditOperationEnum.student_activation_completed,
+            AuditOperationEnum.parent_auto_linked,
             student.id,
-            payload={"account_type": account_type, "activation_id": activation.activation_id, "user_id": user.id},
+            payload={
+                "action": "parent_auto_linked",
+                "student_id": student.id,
+                "parent_user_id": user.id,
+                "masked_guardian_email": f"{activation.destination[0]}***@{activation.destination.split('@')[-1]}" if "@" in activation.destination else "***",
+            },
         )
         db.flush()
         current_user = build_current_user(db, user)

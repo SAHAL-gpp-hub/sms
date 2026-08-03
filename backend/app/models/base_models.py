@@ -87,6 +87,7 @@ class AuditOperationEnum(str, enum.Enum):
     student_activation_verified = "student_activation_verified"
     student_activation_completed = "student_activation_completed"
     student_activation_failed = "student_activation_failed"
+    parent_auto_linked = "parent_auto_linked"
 
 
 class ImportStatusEnum(str, enum.Enum):
@@ -257,9 +258,6 @@ class Enrollment(Base):
 
 class Student(Base):
     __tablename__ = "students"
-    __table_args__ = (
-        UniqueConstraint("student_user_id", name="uq_students_student_user_id"),
-    )
 
     id               = Column(Integer, primary_key=True)
     student_id       = Column(String(20), unique=True, nullable=False)
@@ -273,7 +271,6 @@ class Student(Base):
     father_name      = Column(String(100), nullable=False)
     mother_name      = Column(String(100), nullable=True)
     contact          = Column(String(20), nullable=False)
-    student_email    = Column(String(100), unique=True, nullable=True)
     student_phone    = Column(String(20), nullable=True)
     guardian_email   = Column(String(100), nullable=True, index=True)
     guardian_phone   = Column(String(20), nullable=True)
@@ -283,7 +280,6 @@ class Student(Base):
     admission_date   = Column(Date, nullable=False)
     academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=False, index=True)
     branch_id        = Column(Integer, ForeignKey("branches.id"), nullable=True, index=True)
-    student_user_id  = Column(Integer, ForeignKey("users.id"), nullable=True)
     parent_user_id   = Column(Integer, ForeignKey("users.id"), nullable=True)
     status           = Column(
         Enum(StudentStatusEnum),
@@ -717,7 +713,7 @@ class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint(
-            "role IN ('admin', 'teacher', 'student', 'parent')",
+            "role IN ('admin', 'teacher', 'parent')",
             name="users_role_check",
         ),
     )

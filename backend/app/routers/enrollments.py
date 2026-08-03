@@ -60,9 +60,6 @@ def get_student_enrollment_history(
     Returns all enrollments for a student — their full academic history.
     Students and parents can only see their own.
     """
-    if current_user.role == "student":
-        if current_user.linked_student_id != student_id:
-            raise HTTPException(status_code=403, detail="Access denied")
     if current_user.role == "parent":
         if student_id not in current_user.linked_student_ids:
             raise HTTPException(status_code=403, detail="Access denied")

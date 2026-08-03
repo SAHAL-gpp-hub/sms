@@ -20,14 +20,15 @@ from datetime import date
 import logging
 from typing import Optional
 
-from sqlalchemy import or_, text
+from sqlalchemy import func, or_, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.base_models import (
+    AuditLog, AuditOperationEnum,
     Enrollment, EnrollmentStatusEnum,
     DataAuditActionEnum,
-    Student, StudentStatusEnum,
+    Student, StudentStatusEnum, User,
 )
 from app.core.config import settings
 from app.schemas.student import StudentCreate, StudentUpdate
@@ -174,6 +175,25 @@ def _persist_student(
 
     def _insert(student_id: str) -> Student:
         student = Student(student_id=student_id, **payload)
+        if payload.get("guardian_email"):
+            guardian_email_clean = payload["guardian_email"].strip().lower()
+            parent_user = db.query(User).filter(
+                func.lower(User.email) == guardian_email_clean,
+                User.role == "parent",
+            ).first()
+            if parent_user:
+                student.parent_user_id = parent_user.id
+                db.add(AuditLog(
+                    operation=AuditOperationEnum.parent_auto_linked,
+                    affected_count=1,
+                    result="success",
+                    payload=__import__("json").dumps({
+                        "action": "parent_auto_linked",
+                        "student_id": student.id,
+                        "parent_user_id": parent_user.id,
+                        "masked_guardian_email": f"{guardian_email_clean[0]}***@{guardian_email_clean.split('@')[-1]}" if "@" in guardian_email_clean else "***",
+                    }),
+                ))
         db.add(student)
         db.flush()
         _create_enrollment_for_student(db, student)

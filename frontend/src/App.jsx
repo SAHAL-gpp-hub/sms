@@ -68,10 +68,10 @@ function RoleRoute({ roles, children }) {
   return children
 }
 
-// Redirect student/parent to portal, admin/teacher to dashboard
+// Redirect parent to portal, admin/teacher to dashboard
 function SmartRoot() {
   const role = getRole()
-  if (role === 'student' || role === 'parent') return <Navigate to="/portal" replace />
+  if (role === 'parent') return <Navigate to="/portal" replace />
   return <Navigate to="/" replace />
 }
 
@@ -189,7 +189,7 @@ export default function App() {
               path="/portal"
               element={
                 <ProtectedRoute>
-                  <RoleRoute roles={['student', 'parent']}>
+                  <RoleRoute roles={['parent']}>
                     <PortalLayout />
                   </RoleRoute>
                 </ProtectedRoute>

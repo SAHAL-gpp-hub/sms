@@ -198,63 +198,55 @@ function ChildSwitcherDrawer({ open, onClose, childList, selectedChildId, onSele
 export default function PortalLayout() {
   const navigate = useNavigate()
   const authUser = getAuthUser()
-  const isParent = authUser?.role === 'parent'
+  const isParent = true
 
   const [profile,         setProfile]         = useState(null)
   const [children,        setChildren]        = useState([])
   const [selectedChildId, setSelectedChildId] = useState(null)
   const [drawerOpen,      setDrawerOpen]      = useState(false)
-  const [childrenLoading, setChildrenLoading] = useState(isParent)
+  const [childrenLoading, setChildrenLoading] = useState(true)
 
-  // ── Load children (parent) or own profile (student) ───────────────────────
+  // ── Load children ──────────────────────────────────────────────────────────
   useEffect(() => {
-    if (isParent) {
-      portalAPI.getChildren()
-        .then(r => {
-          const kids = r.data || []
-          setChildren(kids)
-          if (kids.length > 0) setSelectedChildId(kids[0].id)
-          setChildrenLoading(false)
-        })
-        .catch(() => setChildrenLoading(false))
-    } else {
-      portalAPI.getProfile()
-        .then(r => setProfile(r.data))
-        .catch(() => {})
-    }
-  }, [isParent])
+    portalAPI.getChildren()
+      .then(r => {
+        const kids = r.data || []
+        setChildren(kids)
+        if (kids.length > 0) setSelectedChildId(kids[0].id)
+        setChildrenLoading(false)
+      })
+      .catch(() => setChildrenLoading(false))
+  }, [])
 
-  // ── Reload profile when selected child changes (parent) ───────────────────
+  // ── Reload profile when selected child changes ─────────────────────────────
   useEffect(() => {
-    if (!isParent || !selectedChildId) return
+    if (!selectedChildId) return
     portalAPI.getChildProfile(selectedChildId)
       .then(r => setProfile(r.data))
       .catch(() => {})
-  }, [isParent, selectedChildId])
+  }, [selectedChildId])
 
   const handleLogout = () => { clearToken(); navigate('/login') }
 
   // Header display values
   const displayName = profile?.name_en
-    || (isParent && childrenLoading ? 'Loading…' : null)
+    || (childrenLoading ? 'Loading…' : null)
     || authUser?.name
-    || (isParent ? 'Parent Portal' : 'Student')
+    || 'Parent Portal'
 
   const displaySub = profile
     ? `${profile.class_label || 'Class not assigned'} · Roll ${profile.roll_number || '—'}${profile.academic_year_label ? ` · ${profile.academic_year_label}` : ''}`
-    : isParent
-      ? childrenLoading
-        ? 'Loading linked students…'
-        : `${children.length} student${children.length !== 1 ? 's' : ''} linked`
-      : SCHOOL_NAME
+    : childrenLoading
+      ? 'Loading linked students…'
+      : `${children.length} student${children.length !== 1 ? 's' : ''} linked`
 
   // Context value passed to all portal pages
   const ctxValue = {
-    role:               authUser?.role || 'student',
+    role:               'parent',
     profile,
     children,
-    selectedChildId:    isParent ? selectedChildId : null,
-    setSelectedChildId: isParent ? (id) => setSelectedChildId(id) : () => {},
+    selectedChildId:    selectedChildId,
+    setSelectedChildId: (id) => setSelectedChildId(id),
   }
 
   return (
@@ -515,7 +507,7 @@ export default function PortalLayout() {
                   </svg>
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  <div className="portal-sidebar-title">Student & Parent Portal</div>
+                  <div className="portal-sidebar-title">Parent Portal</div>
                   <div className="portal-sidebar-sub">{SCHOOL_NAME}</div>
                 </div>
               </div>

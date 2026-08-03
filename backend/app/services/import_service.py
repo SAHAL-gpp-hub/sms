@@ -79,7 +79,6 @@ TEMPLATE_COLUMNS: list[tuple[str, str, str, str, bool]] = [
     ('father_name',         'Father Name',           'Rakesh Patel',        'Father or primary guardian name',  True),
     ('mother_name',         'Mother Name',           'Pooja Patel',         '',                                 False),
     ('contact',             'Contact Number',        '9876543210',          '10-digit mobile number',           True),
-    ('student_email',       'Student Email',         'aarav@example.com',   '',                                 False),
     ('student_phone',       'Student Phone',         '9876543210',          'Defaults to Contact if blank',     False),
     ('guardian_email',      'Guardian Email',        'rakesh@example.com',  '',                                 False),
     ('guardian_phone',      'Guardian Phone',        '9876543210',          'Defaults to Contact if blank',     False),
@@ -123,7 +122,7 @@ def _build_xlsx(include_sample: bool) -> bytes:
     col_widths = {
         'gr_number': 14, 'name_en': 22, 'name_gu': 22, 'dob': 14,
         'gender': 9, 'class_name': 9, 'division': 9, 'father_name': 20,
-        'mother_name': 20, 'contact': 15, 'student_email': 26,
+        'mother_name': 20, 'contact': 15,
         'student_phone': 15, 'guardian_email': 26, 'guardian_phone': 15,
         'address': 26, 'category': 11, 'aadhar_last4': 14,
         'admission_date': 15, 'academic_year_label': 15,
@@ -403,6 +402,9 @@ def _build_preview(
         year_label    = (raw_row.get('academic_year_label') or '').strip()
         academic_year = year_lookup.get(year_label) if year_label else current_year
 
+        if 'student_email' in headers or 'student email' in headers or raw_row.get('student_email'):
+            warnings.append("The 'Student Email' column is deprecated and was ignored. Student accounts are no longer supported; only Guardian Email is collected for parent access.")
+
         if missing_columns:
             issues.extend(f'Missing required column: {col}' for col in missing_columns)
         if not academic_year:
@@ -448,7 +450,6 @@ def _build_preview(
             'father_name':      raw_row.get('father_name', '').strip(),
             'mother_name':      raw_row.get('mother_name', '').strip() or None,
             'contact':          contact,
-            'student_email':    raw_row.get('student_email', '').strip() or None,
             'student_phone':    ''.join(ch for ch in raw_row.get('student_phone', '').strip() if ch.isdigit()) or None,
             'guardian_email':   raw_row.get('guardian_email', '').strip() or None,
             'guardian_phone':   ''.join(ch for ch in raw_row.get('guardian_phone', '').strip() if ch.isdigit()) or None,

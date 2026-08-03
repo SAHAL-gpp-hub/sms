@@ -44,17 +44,10 @@ def _resolve_student_id(
     student_id: Optional[int] = None,
 ) -> int:
     """
-    For student role  → always returns linked_student_id.
-    For parent role   → returns student_id param (must be in linked list),
+    For parent role → returns student_id param (must be in linked list),
                         or first linked child if no param given.
     Raises 404 if nothing linked, 403 if parent tries to access unlinked child.
     """
-    if user.role == "student":
-        if user.linked_student_id is None:
-            raise HTTPException(404, "No student record linked to your account. Contact admin.")
-        return user.linked_student_id
-
-    # parent
     if not user.linked_student_ids:
         raise HTTPException(404, "No student records linked to your account. Contact admin.")
 
@@ -86,7 +79,7 @@ def _resolve_enrollment(db: Session, student_id: int, academic_year_id: Optional
 @router.get("/me/profile")
 def get_my_profile(
     student_id: Optional[int] = Query(None),
-    user: CurrentUser = Depends(require_role("student", "parent")),
+    user: CurrentUser = Depends(require_role("parent")),
     db: Session = Depends(get_db),
 ):
     sid = _resolve_student_id(user, student_id)
@@ -139,7 +132,7 @@ def get_my_profile(
 @router.get("/me/results")
 def get_my_results(
     student_id: Optional[int] = Query(None),
-    user: CurrentUser = Depends(require_role("student", "parent")),
+    user: CurrentUser = Depends(require_role("parent")),
     db: Session = Depends(get_db),
 ):
     """All exam results across all exams, latest first."""
@@ -175,7 +168,7 @@ def get_my_results(
 @router.get("/me/attendance")
 def get_my_attendance(
     student_id: Optional[int] = Query(None),
-    user: CurrentUser = Depends(require_role("student", "parent")),
+    user: CurrentUser = Depends(require_role("parent")),
     db: Session = Depends(get_db),
 ):
     """Last 3 months daily attendance records."""
@@ -204,7 +197,7 @@ def get_my_attendance(
 def get_my_attendance_summary(
     student_id: Optional[int] = Query(None),
     months: int = Query(3),
-    user: CurrentUser = Depends(require_role("student", "parent")),
+    user: CurrentUser = Depends(require_role("parent")),
     db: Session = Depends(get_db),
 ):
     """Monthly attendance % per month for last N months."""
@@ -265,7 +258,7 @@ def get_my_attendance_summary(
 @router.get("/me/fees")
 def get_my_fees(
     student_id: Optional[int] = Query(None),
-    user: CurrentUser = Depends(require_role("student", "parent")),
+    user: CurrentUser = Depends(require_role("parent")),
     db: Session = Depends(get_db),
 ):
     """Full fee ledger (dues, paid, outstanding balance)."""
@@ -280,7 +273,7 @@ def get_my_fees(
 def get_my_marksheet(
     exam_id: int,
     student_id: Optional[int] = Query(None),
-    user: CurrentUser = Depends(require_role("student", "parent")),
+    user: CurrentUser = Depends(require_role("parent")),
     db: Session = Depends(get_db),
 ):
     """Trigger PDF download for linked student."""
@@ -311,7 +304,7 @@ def get_my_marksheet(
 @router.post("/correction-requests")
 def create_correction_request(
     data: CorrectionRequestCreate,
-    user: CurrentUser = Depends(require_role("student", "parent")),
+    user: CurrentUser = Depends(require_role("parent")),
     db: Session = Depends(get_db),
 ):
     if data.field_name not in CORRECTION_FIELDS:
@@ -457,7 +450,7 @@ def get_portal_homework(
     student_id: Optional[int] = Query(None),
     subject_id: Optional[int] = Query(None),
     status: Optional[str] = Query(None),
-    user: CurrentUser = Depends(require_role("student", "parent")),
+    user: CurrentUser = Depends(require_role("parent")),
     db: Session = Depends(get_db),
 ):
     sid = _resolve_student_id(user, student_id)
@@ -477,7 +470,7 @@ def get_portal_homework(
 def complete_portal_homework(
     homework_id: int,
     body: Optional[HomeworkCompletionCreate] = None,
-    user: CurrentUser = Depends(require_role("student", "parent")),
+    user: CurrentUser = Depends(require_role("parent")),
     db: Session = Depends(get_db),
 ):
     target_student_id = body.student_id if body else None

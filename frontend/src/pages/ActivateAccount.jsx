@@ -160,7 +160,7 @@ export default function ActivateAccount() {
   const activationBase = location.pathname.startsWith('/portal/activate-account')
     ? '/portal/activate-account' : '/activate-account'
   const stored = useMemo(loadState, [])
-  const [accountType, setAccountType]       = useState(stored.accountType || 'student')
+  const [accountType, setAccountType]       = useState(stored.accountType || 'parent')
   const [identifier, setIdentifier]         = useState(stored.identifier || '')
   const [email, setEmail]                   = useState(stored.email || '')
   const [activationId, setActivationId]     = useState(stored.activationId || '')
@@ -637,17 +637,12 @@ export default function ActivateAccount() {
 
                 {step === 'start' && !inviteMode && (
                   <form onSubmit={start}>
-                    <span className="act-tabs-label">I am a</span>
+                    <span className="act-tabs-label">Account Type</span>
                     <div className="act-tabs">
                       <button type="button"
-                        className={`act-tab${accountType === 'student' ? ' act-tab--active' : ''}`}
-                        onClick={() => setAccountType('student')}>
-                        <StudentSVG /> Student
-                      </button>
-                      <button type="button"
-                        className={`act-tab${accountType === 'parent' ? ' act-tab--active' : ''}`}
+                        className="act-tab act-tab--active"
                         onClick={() => setAccountType('parent')}>
-                        <ParentSVG /> Parent
+                        <ParentSVG /> Parent / Guardian
                       </button>
                     </div>
 

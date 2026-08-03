@@ -34,7 +34,6 @@ export const normalizeAuthUser = (data) => ({
   assignedClassIds: data?.assigned_class_ids ?? data?.assignedClassIds ?? [],
   classTeacherClassIds: data?.class_teacher_class_ids ?? data?.classTeacherClassIds ?? [],
   subjectAssignments: data?.subject_assignments ?? data?.subjectAssignments ?? [],
-  linkedStudentId: data?.linked_student_id ?? data?.linkedStudentId ?? null,
   linkedStudentIds: data?.linked_student_ids ?? data?.linkedStudentIds ?? [],
 });
 

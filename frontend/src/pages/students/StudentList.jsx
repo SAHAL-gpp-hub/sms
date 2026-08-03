@@ -446,8 +446,8 @@ export default function StudentList() {
                         <td style={{ color: 'var(--text-secondary)', fontSize: '13px' }}>{s.father_name}</td>
                         <td>
                           <span className="mono" style={{ fontSize: '12.5px', color: 'var(--text-secondary)' }}>{s.contact}</span>
-                          <div style={{ fontSize: '11.5px', color: s.student_email || s.guardian_email ? 'var(--success-600)' : 'var(--warning-600)', marginTop: '2px', fontWeight: 700 }}>
-                            {s.student_email || s.guardian_email ? 'Activation ready' : 'Activation contacts missing'}
+                          <div style={{ fontSize: '11.5px', color: s.guardian_email ? 'var(--success-600)' : 'var(--warning-600)', marginTop: '2px', fontWeight: 700 }}>
+                            {s.guardian_email ? 'Parent activation ready' : 'Guardian email missing'}
                           </div>
                         </td>
                         <td><StatusBadge status={s.status} /></td>

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, EmailStr, field_validator
 from sqlalchemy.orm import Session
 
@@ -13,10 +13,15 @@ from app.services import student_activation_service
 router = APIRouter(prefix="/api/v1/student-auth", tags=["Student Activation"])
 
 
+def _add_deprecation_headers(response: Response) -> None:
+    response.headers["Deprecation"] = "true"
+    response.headers["Link"] = '</api/v1/parent-auth>; rel="successor-version"'
+
+
 class StartActivationRequest(BaseModel):
     identifier: str
     email: EmailStr
-    account_type: Literal["student", "parent"]
+    account_type: str = "parent"
 
     @field_validator("identifier")
     @classmethod
@@ -70,10 +75,21 @@ class AcceptInviteRequest(BaseModel):
 @limiter.limit("5/minute")
 def start_activation(
     request: Request,
+    response: Response,
     data: StartActivationRequest,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
+    _add_deprecation_headers(response)
+    if data.account_type == "student":
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Student portal accounts are no longer supported. Please activate using your Parent/Guardian credentials.",
+            headers={
+                "Deprecation": "true",
+                "Link": '</api/v1/parent-auth>; rel="successor-version"',
+            },
+        )
     result = student_activation_service.start_activation(
         db,
         data.identifier,
@@ -90,10 +106,12 @@ def start_activation(
 @limiter.limit("5/minute")
 def accept_invite(
     request: Request,
+    response: Response,
     data: AcceptInviteRequest,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
+    _add_deprecation_headers(response)
     result = student_activation_service.accept_activation_invite(
         db,
         data.invite_token,
@@ -108,10 +126,12 @@ def accept_invite(
 @limiter.limit("5/minute")
 def resend_otp(
     request: Request,
+    response: Response,
     data: ResendOTPRequest,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
+    _add_deprecation_headers(response)
     result = student_activation_service.resend_otp(db, data.activation_id)
     background_tasks.add_task(process_pending_notifications_once)
     return result
@@ -121,9 +141,11 @@ def resend_otp(
 @limiter.limit("10/minute")
 def verify_otp(
     request: Request,
+    response: Response,
     data: VerifyOTPRequest,
     db: Session = Depends(get_db),
 ):
+    _add_deprecation_headers(response)
     return student_activation_service.verify_otp(db, data.activation_id, data.otp)
 
 
@@ -135,6 +157,7 @@ def complete_registration(
     data: CompleteRegistrationRequest,
     db: Session = Depends(get_db),
 ):
+    _add_deprecation_headers(response)
     token = student_activation_service.complete_registration(
         db,
         data.activation_token,

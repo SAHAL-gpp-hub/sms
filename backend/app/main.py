@@ -197,6 +197,8 @@ async def lifespan(app: FastAPI):
     logger.info("SMS backend shutting down.")
 
 
+from fastapi.openapi.utils import get_openapi
+
 app = FastAPI(
     title="School Management System — GSEB",
     version="2.0.0",
@@ -204,6 +206,27 @@ app = FastAPI(
     lifespan=lifespan,
     swagger_ui_parameters={"displayRequestDuration": True, "persistAuthorization": True},
 )
+
+
+def custom_openapi():
+    if app.openapi_schema:
+        return app.openapi_schema
+    openapi_schema = get_openapi(
+        title="School Management System — GSEB",
+        version="2.0.0",
+        description="SMS for Iqra English Medium School — Palanpur, Gujarat (Parent Portal Only)",
+        routes=app.routes,
+    )
+    for path, path_item in openapi_schema.get("paths", {}).items():
+        if "/student-auth" in path:
+            for method, operation in path_item.items():
+                if isinstance(operation, dict):
+                    operation["deprecated"] = True
+    app.openapi_schema = openapi_schema
+    return app.openapi_schema
+
+
+app.openapi = custom_openapi
 app.state.latency_windows = defaultdict(lambda: deque(maxlen=200))
 
 app.state.limiter = limiter
