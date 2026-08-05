@@ -307,17 +307,34 @@ def attendance_trends_batch(
     )
     current_year_id = current_year[0] if current_year else None
 
+    # Map lowercased requested names to original requested strings
+    name_lower_to_req = {name.lower(): name for name in class_names}
+    lowered_requested_names = set(name_lower_to_req.keys())
+
     # Resolve class_name -> [class_id, ...] (sections merge into one name)
-    class_rows = (
-        db.query(Class.id, Class.name)
-        .filter(Class.name.in_(class_names))
-        .all()
-    )
-    class_id_to_name = {c.id: c.name for c in class_rows}
-    if not class_id_to_name:
+    class_q = db.query(Class.id, Class.name)
+    if current_year_id:
+        class_q = class_q.filter(Class.academic_year_id == current_year_id)
+
+    class_rows = class_q.filter(func.lower(Class.name).in_(lowered_requested_names)).all()
+
+    if not class_rows and current_year_id:
+        class_rows = (
+            db.query(Class.id, Class.name)
+            .filter(func.lower(Class.name).in_(lowered_requested_names))
+            .all()
+        )
+
+    class_id_to_req_name: dict[int, str] = {}
+    for c in class_rows:
+        req_name = name_lower_to_req.get(c.name.lower())
+        if req_name:
+            class_id_to_req_name[c.id] = req_name
+
+    if not class_id_to_req_name:
         return {name: [] for name in class_names}
 
-    class_ids = list(class_id_to_name.keys())
+    class_ids = list(class_id_to_req_name.keys())
 
     # One GROUP BY query for daily present/total counts across ALL classes.
     rows = (
@@ -341,31 +358,36 @@ def attendance_trends_batch(
         .all()
     )
 
-    # class_name -> date -> {present, total}
-    by_class_date: dict[str, dict[str, dict]] = {name: {} for name in class_id_to_name.values()}
+    # req_name -> date -> {present, total}
+    by_class_date: dict[str, dict[str, dict]] = {name: {} for name in class_names}
     for r in rows:
-        name = class_id_to_name.get(r.class_id)
-        if not name:
+        req_name = class_id_to_req_name.get(r.class_id)
+        if not req_name:
             continue
-        bucket = by_class_date[name].setdefault(r.att_date.isoformat(), {"present": 0, "total": 0})
+        bucket = by_class_date[req_name].setdefault(r.att_date.isoformat(), {"present": 0, "total": 0})
         bucket["present"] += int(r.present or 0)
         bucket["total"] += int(r.total or 0)
 
     # One query for enrolled counts per class (active enrollments, current year)
     enrolled_q = (
-        db.query(Class.name, func.count(Enrollment.id))
+        db.query(Class.id, func.count(Enrollment.id))
         .join(Enrollment, Enrollment.class_id == Class.id)
         .filter(Class.id.in_(class_ids))
         .filter(Enrollment.status.in_(ACTIVE_ENROLLMENT_STATUSES))
     )
     if current_year_id:
         enrolled_q = enrolled_q.filter(Enrollment.academic_year_id == current_year_id)
-    enrolled_q = enrolled_q.group_by(Class.name)
-    enrolled_by_name: dict[str, int] = {name: int(cnt) for name, cnt in enrolled_q.all()}
+    enrolled_q = enrolled_q.group_by(Class.id)
+
+    enrolled_by_req_name: dict[str, int] = {name: 0 for name in class_names}
+    for cls_id, cnt in enrolled_q.all():
+        req_name = class_id_to_req_name.get(cls_id)
+        if req_name:
+            enrolled_by_req_name[req_name] += int(cnt)
 
     result: dict[str, list[dict]] = {}
     for name in class_names:
-        enrolled_count = enrolled_by_name.get(name, 0)
+        enrolled_count = enrolled_by_req_name.get(name, 0)
         day_map = by_class_date.get(name, {})
         out = []
         for i in range(days):
@@ -432,11 +454,10 @@ def attendance_trends(
     if class_id:
         class_filter = Attendance.class_id == class_id
     elif class_name and class_name not in ("All Classes", "all"):
-        class_id_subq = (
-            select(Class.id)
-            .where(Class.name == class_name)
-            .scalar_subquery()
-        )
+        class_id_subq = select(Class.id).where(func.lower(Class.name) == class_name.lower())
+        if current_year_id:
+            class_id_subq = class_id_subq.where(Class.academic_year_id == current_year_id)
+        class_id_subq = class_id_subq.scalar_subquery()
         class_filter = Attendance.class_id.in_(class_id_subq)
 
     # Single aggregation query — DB does all the counting
@@ -469,7 +490,7 @@ def attendance_trends(
     if current_year_id:
         enrolled_q = enrolled_q.filter(Enrollment.academic_year_id == current_year_id)
     if class_name and class_name not in ("All Classes", "all"):
-        enrolled_q = enrolled_q.filter(Class.name == class_name)
+        enrolled_q = enrolled_q.filter(func.lower(Class.name) == class_name.lower())
     enrolled_count = int(enrolled_q.scalar() or 0)
 
     # Index results by ISO date string
