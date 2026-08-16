@@ -368,6 +368,8 @@ export const authAPI = {
   registerStatus: () => api.get('/auth/register-status'),
   me:       ()     => api.get('/auth/me'),
   logout:   ()     => api.post('/auth/logout'),
+  forgotPassword: (username_or_email) => api.post('/auth/forgot-password', { username_or_email }),
+  resetPassword: (token, new_password) => api.post('/auth/reset-password', { token, new_password }),
   refresh:  ()     => api.post('/auth/refresh'),
   verify2FA: (challengeId, otp) => api.post('/auth/verify-2fa', { challenge_id: challengeId, otp }),
 }

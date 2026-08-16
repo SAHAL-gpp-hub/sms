@@ -31,7 +31,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from app.core.database import Base, SessionLocal, check_db_connection, engine, get_db
 from app.core.config import settings
 from app.models.base_models import *  # noqa — registers all models with Base
-from app.models.base_models import OperationJob, TokenBlocklist, User
+from app.models.base_models import OperationJob, PasswordResetToken, TokenBlocklist, User
 from app.core.security import decode_access_token
 from app.core.redis_client import redis_client
 from app.routers import (
@@ -107,16 +107,23 @@ async def cleanup_expired_token_blocklist(stop_event: asyncio.Event) -> None:
     while not stop_event.is_set():
         try:
             with SessionLocal() as db:
-                deleted = (
+                deleted_blocklist = (
                     db.query(TokenBlocklist)
                     .filter(TokenBlocklist.expires_at < datetime.now(timezone.utc))
                     .delete()
                 )
+                deleted_resets = (
+                    db.query(PasswordResetToken)
+                    .filter(PasswordResetToken.expires_at < datetime.now(timezone.utc))
+                    .delete()
+                )
                 db.commit()
-                if deleted:
-                    logger.info("Cleaned up %s expired token blocklist rows.", deleted)
+                if deleted_blocklist:
+                    logger.info("Cleaned up %s expired token blocklist rows.", deleted_blocklist)
+                if deleted_resets:
+                    logger.info("Cleaned up %s expired password reset tokens.", deleted_resets)
         except Exception:
-            logger.exception("Expired token blocklist cleanup failed.")
+            logger.exception("Expired token cleanup failed.")
 
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(stop_event.wait(), timeout=3600)

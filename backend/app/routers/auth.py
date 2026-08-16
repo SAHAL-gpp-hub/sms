@@ -26,7 +26,7 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel, EmailStr, Field
 from slowapi import Limiter
 from slowapi.util import get_remote_address
-from sqlalchemy import text
+from sqlalchemy import text, or_
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -40,8 +40,8 @@ from app.core.security import (
     get_password_hash,
     verify_password,
 )
-from app.models.base_models import AcademicYear, AdminLoginOTPChallenge, AuthRefreshSession, Branch, Class, Enrollment, Student, TeacherClassAssignment, TokenBlocklist, User, YearStatusEnum
-from app.services.notification_service import notification_service
+from app.models.base_models import AcademicYear, AdminLoginOTPChallenge, AuthRefreshSession, Branch, Class, Enrollment, PasswordResetToken, Student, TeacherClassAssignment, TokenBlocklist, User, YearStatusEnum
+from app.services.notification_service import notification_service, enqueue_password_reset_email, enqueue_password_reset_sms, enqueue_password_reset_confirmation
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
 
@@ -136,6 +136,14 @@ class Verify2FARequest(BaseModel):
 class CompleteStaffRegistrationRequest(BaseModel):
     registration_token: str
     password: str = Field(min_length=8)
+
+class ForgotPasswordRequest(BaseModel):
+    username_or_email: str
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    new_password: str = Field(min_length=8)
 
 
 @dataclass
@@ -931,3 +939,93 @@ def logout(
 def get_me(current_user: CurrentUser = Depends(get_current_user)):
     """Return the profile of the currently authenticated user."""
     return current_user
+
+
+@router.post("/forgot-password", status_code=status.HTTP_202_ACCEPTED)
+@limiter.limit("5/minute")
+def forgot_password(
+    request: Request,
+    payload: ForgotPasswordRequest,
+    db: Session = Depends(get_db)
+):
+    # Lookup user by username or email
+    user = db.query(User).filter(
+        User.email == payload.username_or_email
+    ).first()
+
+    # We return 202 immediately to prevent user enumeration
+    if not user or not user.is_active:
+        return {"message": "If that account exists, a reset link has been sent."}
+
+    # Invalidate existing unexpired tokens
+    now = datetime.now(timezone.utc)
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.used_at == None,
+        PasswordResetToken.expires_at > now
+    ).update({"used_at": now}, synchronize_session=False)
+    
+    # Generate new token
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    
+    expires_at = now + timedelta(minutes=15)
+    
+    reset_token = PasswordResetToken(
+        user_id=user.id,
+        token_hash=token_hash,
+        expires_at=expires_at,
+        ip_address=request.client.host if request.client else None
+    )
+    db.add(reset_token)
+    db.flush()
+
+    frontend_url = settings.FRONTEND_URL.rstrip("/")
+    reset_link = f"{frontend_url}/reset-password?token={raw_token}"
+
+    if user.email and settings.PASSWORD_RESET_CHANNEL_EMAIL:
+        enqueue_password_reset_email(db, user.email, reset_link)
+    elif getattr(user, 'phone', None) and settings.PASSWORD_RESET_CHANNEL_SMS:
+        enqueue_password_reset_sms(db, getattr(user, 'phone', None), reset_link)
+
+    db.commit()
+    return {"message": "If that account exists, a reset link has been sent."}
+
+
+@router.post("/reset-password", status_code=status.HTTP_200_OK)
+@limiter.limit("5/minute")
+def reset_password(
+    request: Request,
+    payload: ResetPasswordRequest,
+    db: Session = Depends(get_db)
+):
+    token_hash = hashlib.sha256(payload.token.encode()).hexdigest()
+    now = datetime.now(timezone.utc)
+    
+    reset_token = db.query(PasswordResetToken).filter(
+        PasswordResetToken.token_hash == token_hash
+    ).first()
+
+    if not reset_token or reset_token.used_at is not None or reset_token.expires_at < now:
+        raise HTTPException(status_code=400, detail="Invalid or expired reset token")
+
+    user = db.query(User).filter(User.id == reset_token.user_id).first()
+    if not user or not user.is_active:
+        raise HTTPException(status_code=400, detail="Invalid or expired reset token")
+
+    # Update password
+    user.password_hash = get_password_hash(payload.new_password)
+    
+    # Mark token as used
+    reset_token.used_at = now
+
+    # Also invalidate all active refresh sessions to force re-login everywhere
+    db.query(AuthRefreshSession).filter(
+        AuthRefreshSession.user_id == user.id,
+        AuthRefreshSession.revoked_at == None
+    ).update({"revoked_at": now}, synchronize_session=False)
+
+    enqueue_password_reset_confirmation(db, user.email, getattr(user, 'phone', None))
+    db.commit()
+
+    return {"message": "Password successfully reset"}

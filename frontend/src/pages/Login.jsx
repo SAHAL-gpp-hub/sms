@@ -611,7 +611,9 @@ export default function Login() {
                       </div>
                     </div>
                   </div>
-                  {/* Forgot password button removed per user request */}
+                  <div className="lr-forgot-password">
+                    <Link to="/forgot-password">Forgot password?</Link>
+                  </div>
                 </>
               ) : (
                 <div className="lr-fields">

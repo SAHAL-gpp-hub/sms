@@ -11,6 +11,8 @@ import Login from './pages/Login'
 import Register from './pages/Register'
 import ActivateAccount from './pages/ActivateAccount'
 import CompleteRegistration from './pages/CompleteRegistration'
+import ForgotPassword from './pages/ForgotPassword'
+import ResetPassword from './pages/ResetPassword'
 
 const Layout = lazy(() => import('./components/Layout'))
 const PortalLayout = lazy(() => import('./layouts/PortalLayout'))
@@ -119,6 +121,8 @@ export default function App() {
             <Route path="/register" element={<Register />} />
             <Route path="/complete-registration" element={<CompleteRegistration />} />
             <Route path="/portal/complete-registration" element={<CompleteRegistration />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/activate-account" element={<ActivateAccount />} />
             <Route path="/portal/activate-account" element={<ActivateAccount />} />
             <Route path="/activate-account/verify" element={<ActivateAccount />} />

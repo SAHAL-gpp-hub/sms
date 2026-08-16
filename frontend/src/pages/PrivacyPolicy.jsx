@@ -5,6 +5,7 @@
 import { Link } from 'react-router-dom'
 import { SCHOOL_NAME, CONTACT_EMAIL } from '../config'
 import logo from '../assets/logo.svg'
+import classroomBg from '../assets/classroom_green_bg.png'
 
 const EFFECTIVE_DATE = '1 July 2025'
 
@@ -12,18 +13,20 @@ const EFFECTIVE_DATE = '1 July 2025'
 
 function Section({ id, title, children }) {
   return (
-    <section id={id} style={{ marginBottom: '2.5rem' }}>
+    <section id={id} style={{ marginBottom: '4rem' }}>
       <h2 style={{
-        fontSize: '1.2rem',
-        fontWeight: 700,
-        color: 'var(--text-primary, #0f172a)',
-        marginBottom: '1rem',
-        paddingBottom: '0.5rem',
-        borderBottom: '2px solid var(--brand-100, #dbeafe)',
+        fontFamily: "'Playfair Display', Georgia, serif",
+        fontSize: '1.65rem',
+        fontWeight: 800,
+        color: '#0f172a',
+        marginBottom: '1.5rem',
+        paddingBottom: '0.75rem',
+        borderBottom: '1px solid #e2e8f0',
+        letterSpacing: '-0.01em'
       }}>
         {title}
       </h2>
-      <div style={{ color: 'var(--text-secondary, #475569)', lineHeight: 1.8, fontSize: '0.95rem' }}>
+      <div style={{ color: '#334155', lineHeight: 1.9, fontSize: '1.05rem', letterSpacing: '0.01em' }}>
         {children}
       </div>
     </section>
@@ -32,17 +35,17 @@ function Section({ id, title, children }) {
 
 function Dt({ label, children }) {
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '12rem 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
-      <span style={{ fontWeight: 600, color: 'var(--text-primary, #0f172a)' }}>{label}</span>
-      <span style={{ color: 'var(--text-secondary, #475569)' }}>{children}</span>
+    <div style={{ display: 'grid', gridTemplateColumns: '14rem 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
+      <span style={{ fontWeight: 700, color: '#0f172a' }}>{label}</span>
+      <span style={{ color: '#475569' }}>{children}</span>
     </div>
   )
 }
 
 function Ul({ items }) {
   return (
-    <ul style={{ paddingLeft: '1.25rem', margin: '0.75rem 0', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-      {items.map((item, i) => <li key={i}>{item}</li>)}
+    <ul style={{ paddingLeft: '1.5rem', margin: '1rem 0', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+      {items.map((item, i) => <li key={i} style={{ paddingLeft: '0.5rem' }}>{item}</li>)}
     </ul>
   )
 }
@@ -51,131 +54,222 @@ function Ul({ items }) {
 
 export default function PrivacyPolicy() {
   return (
-    <div style={{
-      minHeight: '100vh',
-      background: 'var(--surface-1, #f8fafc)',
-      fontFamily: 'var(--font-sans, sans-serif)',
-    }}>
+    <>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;0,800;1,700&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600;9..40,700&display=swap');
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-      {/* ── Top bar ── */}
-      <header style={{
-        background: 'var(--surface-0, #fff)',
-        borderBottom: '1px solid var(--border-default, #e2e8f0)',
-        padding: '0 2rem',
-        height: '64px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        position: 'sticky',
-        top: 0,
-        zIndex: 10,
-        boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <img src={logo} alt={`${SCHOOL_NAME} Logo`} style={{ width: '36px', height: '36px', borderRadius: '6px' }} />
-          <span style={{ fontWeight: 800, fontSize: '1.1rem', color: 'var(--brand-600, #2563eb)', letterSpacing: '-0.02em' }}>
-            {SCHOOL_NAME}
-          </span>
+        html { scroll-behavior: smooth; }
+        
+        .editorial-root {
+          font-family: 'DM Sans', system-ui, sans-serif;
+          background: #f8fafc;
+          min-height: 100vh;
+          position: relative;
+        }
+
+        /* ── Hero Banner ── */
+        .ed-hero {
+          position: relative;
+          width: 100%;
+          height: 520px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          overflow: hidden;
+        }
+        
+        .ed-hero-bg {
+          position: absolute; inset: -5%;
+          background-size: cover; background-position: center 30%;
+          filter: contrast(1.05) brightness(0.6);
+          animation: edExpand 30s ease-out forwards;
+          z-index: 1;
+        }
+        
+        @keyframes edExpand { 0% { transform:scale(1); } 100% { transform:scale(1.1); } }
+        
+        .ed-hero-overlay {
+          position: absolute; inset: 0;
+          background: linear-gradient(180deg, rgba(14,62,38,0.7) 0%, rgba(5,35,20,0.95) 100%);
+          mix-blend-mode: multiply;
+          z-index: 2;
+        }
+
+        .ed-hero-content {
+          position: relative; z-index: 10;
+          text-align: center;
+          color: white;
+          padding: 0 2rem;
+          animation: fadeUp 0.8s ease-out both;
+        }
+        
+        @keyframes fadeUp { from { opacity:0; transform:translateY(30px); } to { opacity:1; transform:translateY(0); } }
+
+        .ed-logo {
+          width: 96px; height: 96px;
+          object-fit: contain;
+          border-radius: 50%;
+          background: #fff;
+          padding: 4px;
+          box-shadow: 0 12px 36px rgba(0,0,0,0.4), 0 0 0 3px rgba(234,179,8,0.5);
+          margin-bottom: 28px;
+        }
+
+        .ed-eyebrow {
+          font-size: 12px;
+          font-weight: 800;
+          letter-spacing: 0.25em;
+          text-transform: uppercase;
+          color: #eab308;
+          margin-bottom: 18px;
+          display: block;
+        }
+
+        .ed-title {
+          font-family: 'Playfair Display', Georgia, serif;
+          font-size: clamp(48px, 6vw, 72px);
+          font-weight: 800;
+          line-height: 1.05;
+          letter-spacing: -0.02em;
+          margin-bottom: 20px;
+        }
+
+        .ed-subtitle {
+          font-size: 1.15rem;
+          color: rgba(255,255,255,0.85);
+          max-width: 650px;
+          margin: 0 auto;
+          line-height: 1.6;
+        }
+
+        /* ── Main Content ── */
+        .ed-container {
+          max-width: 820px;
+          margin: -70px auto 100px;
+          background: #ffffff;
+          border-radius: 24px;
+          padding: 5rem 6rem;
+          position: relative;
+          z-index: 20;
+          box-shadow: 0 20px 40px -10px rgba(0,0,0,0.06), 0 1px 3px rgba(0,0,0,0.04);
+        }
+
+        /* ── Nav ── */
+        .ed-nav-grid {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 0.85rem;
+          margin: 2rem 0 5rem;
+          padding: 2.5rem;
+          background: #f8fafc;
+          border-radius: 16px;
+          border: 1px solid #f1f5f9;
+        }
+        
+        .ed-nav-link {
+          color: #475569;
+          text-decoration: none;
+          font-size: 1rem;
+          font-weight: 500;
+          padding: 0.5rem 0.75rem;
+          border-radius: 8px;
+          transition: all 0.2s ease;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+        }
+        
+        .ed-nav-link:hover {
+          background: #f1f5f9;
+          color: #0f172a;
+          transform: translateX(4px);
+        }
+
+        .ed-nav-link::before {
+          content: "—";
+          color: #cbd5e1;
+          font-weight: 700;
+        }
+        
+        .back-nav {
+          position: absolute;
+          top: 2.5rem; left: 3rem;
+          z-index: 30;
+        }
+        
+        .back-nav a {
+          color: rgba(255,255,255,0.7);
+          text-decoration: none;
+          font-size: 14px;
+          font-weight: 600;
+          display: flex; align-items: center; gap: 8px;
+          transition: color 0.2s;
+        }
+        .back-nav a:hover { color: #fff; }
+
+        @media (max-width: 768px) {
+          .ed-container {
+            margin: -40px 1rem 4rem;
+            padding: 3rem 2rem;
+            border-radius: 20px;
+          }
+          .ed-nav-grid { grid-template-columns: 1fr; }
+          .back-nav { top: 1.5rem; left: 1.5rem; }
+        }
+      `}</style>
+
+      <div className="editorial-root">
+        
+        {/* Back Button */}
+        <div className="back-nav">
+          <Link to="/login">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M19 12H5M12 19l-7-7 7-7"/>
+            </svg>
+            Back to Login
+          </Link>
         </div>
-        <Link
-          to="/login"
-          style={{
-            fontSize: '0.875rem',
-            color: 'var(--brand-600, #2563eb)',
-            textDecoration: 'none',
-            fontWeight: 600,
-            padding: '8px 16px',
-            borderRadius: '8px',
-            background: 'var(--brand-50, #eff6ff)',
-            transition: 'background 0.2s',
-          }}
-        >
-          ← Back to login
-        </Link>
-      </header>
 
-      {/* ── Main content ── */}
-      <main style={{ maxWidth: '800px', margin: '0 auto', padding: '3rem 2rem 5rem' }}>
-
-        {/* Hero container */}
-        <div style={{
-          background: 'var(--surface-0, #fff)',
-          border: '1px solid var(--border-default, #e2e8f0)',
-          borderRadius: '16px',
-          padding: '2.5rem',
-          boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03)',
-          marginBottom: '2.5rem',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '1.5rem' }}>
-            <img src={logo} alt="" style={{ width: '64px', height: '64px', borderRadius: '12px', boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }} />
-            <div>
-              <span style={{
-                display: 'inline-block',
-                background: 'var(--brand-50, #eff6ff)',
-                color: 'var(--brand-700, #1d4ed8)',
-                fontSize: '0.75rem',
-                fontWeight: 700,
-                letterSpacing: '0.08em',
-                textTransform: 'uppercase',
-                padding: '4px 10px',
-                borderRadius: '99px',
-                marginBottom: '0.5rem',
-              }}>
-                Privacy &amp; Data Protection
-              </span>
-              <h1 style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--text-primary, #0f172a)', margin: 0, letterSpacing: '-0.03em' }}>
-                Privacy Policy
-              </h1>
-            </div>
+        {/* Hero Banner */}
+        <header className="ed-hero">
+          <div className="ed-hero-bg" style={{ backgroundImage: `url(${classroomBg})` }} />
+          <div className="ed-hero-overlay" />
+          
+          <div className="ed-hero-content">
+            <img src={logo} alt={`${SCHOOL_NAME} Logo`} className="ed-logo" />
+            <span className="ed-eyebrow">Privacy & Data Protection</span>
+            <h1 className="ed-title">Privacy Policy</h1>
+            <p className="ed-subtitle">
+              Effective date: {EFFECTIVE_DATE} &nbsp;·&nbsp; Applies to the <strong>{SCHOOL_NAME} Student Management System</strong>
+            </p>
           </div>
-          <p style={{ color: 'var(--text-secondary, #475569)', fontSize: '0.95rem', margin: 0, lineHeight: 1.6 }}>
-            Effective date: {EFFECTIVE_DATE} &nbsp;·&nbsp; Applies to the{' '}
-            <strong>{SCHOOL_NAME} Student Management System (SMS)</strong>. This document details how we collect, store, and process sensitive student and parent data.
-          </p>
-        </div>
+        </header>
 
-        {/* Card containing content */}
-        <div style={{
-          background: 'var(--surface-0, #fff)',
-          border: '1px solid var(--border-default, #e2e8f0)',
-          borderRadius: '16px',
-          padding: '3rem 2.5rem',
-          boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03)',
-        }}>
-          {/* Quick-nav */}
-          <div style={{
-            background: 'var(--surface-1, #f8fafc)',
-            border: '1px solid var(--border-default, #e2e8f0)',
-            borderRadius: '12px',
-            padding: '1.25rem 1.5rem',
-            marginBottom: '3rem',
-            fontSize: '0.9rem',
-          }}>
-            <p style={{ fontWeight: 700, color: 'var(--text-primary, #0f172a)', margin: '0 0 0.75rem' }}>Quick Navigation</p>
-            <ol style={{ paddingLeft: '1.25rem', margin: 0, lineHeight: 2.2, color: 'var(--brand-600, #2563eb)' }}>
-              {[
-                ['#who-we-are',       'Who we are'],
-                ['#data-collected',   'What data we collect'],
-                ['#why-we-collect',   'Why we collect it'],
-                ['#who-sees-it',      'Who can see it'],
-                ['#retention',        'How long we keep it'],
-                ['#security',         'How we protect it'],
-                ['#your-rights',      'Your rights'],
-                ['#cookies',          'Cookies &amp; session tokens'],
-                ['#changes',          'Changes to this policy'],
-                ['#contact',          'Contact us'],
-              ].map(([href, label]) => (
-                <li key={href}>
-                  <a href={href} style={{ color: 'var(--brand-600, #2563eb)', textDecoration: 'none', fontWeight: 600 }}
-                     dangerouslySetInnerHTML={{ __html: label }} />
-                </li>
-              ))}
-            </ol>
+        {/* Main Content */}
+        <main className="ed-container">
+          
+          <div style={{ marginBottom: '4rem', fontSize: '1.2rem', color: '#475569', lineHeight: 1.8, textAlign: 'center', maxWidth: '650px', margin: '0 auto 4rem' }}>
+            <p>
+              This document details how we collect, store, and process sensitive student and parent data within the school's internal management systems.
+            </p>
           </div>
 
-          {/* ── Sections ── */}
+          <div className="ed-nav-grid">
+            <a href="#who-we-are" className="ed-nav-link">1. Who we are</a>
+            <a href="#data-collection" className="ed-nav-link">2. What data we collect</a>
+            <a href="#why-collect" className="ed-nav-link">3. Why we collect it</a>
+            <a href="#who-can-see" className="ed-nav-link">4. Who can see it</a>
+            <a href="#retention" className="ed-nav-link">5. How long we keep it</a>
+            <a href="#protection" className="ed-nav-link">6. How we protect it</a>
+            <a href="#your-rights" className="ed-nav-link">7. Your rights</a>
+            <a href="#cookies" className="ed-nav-link">8. Cookies & session tokens</a>
+            <a href="#changes" className="ed-nav-link">9. Changes to this policy</a>
+            <a href="#contact" className="ed-nav-link">10. Contact us</a>
+          </div>
 
-          <Section id="who-we-are" title="1. Who we are">
+          <article>
+            <Section id="who-we-are" title="1. Who we are">
             <p>
               This Privacy Policy applies to the Student Management System operated by{' '}
               <strong>{SCHOOL_NAME}</strong> ("the School", "we", "us"). The SMS is an internal
@@ -327,24 +421,26 @@ export default function PrivacyPolicy() {
               </Dt>
             </div>
           </Section>
-        </div>
+          </article>
+          
+          <footer style={{
+            marginTop: '5rem',
+            paddingTop: '3rem',
+            borderTop: '1px solid #e2e8f0',
+            fontSize: '0.9rem',
+            color: '#64748b',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '1rem',
+          }}>
+            <span>© {new Date().getFullYear()} {SCHOOL_NAME}. All rights reserved.</span>
+            <span>Effective: {EFFECTIVE_DATE}</span>
+          </footer>
 
-        {/* Footer */}
-        <footer style={{
-          marginTop: '3.5rem',
-          paddingTop: '2.5rem',
-          borderTop: '1px solid var(--border-default, #e2e8f0)',
-          fontSize: '0.85rem',
-          color: 'var(--text-secondary, #64748b)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '1rem',
-        }}>
-          <span>© {new Date().getFullYear()} {SCHOOL_NAME}. All rights reserved.</span>
-          <span>Effective: {EFFECTIVE_DATE}</span>
-        </footer>
-      </main>
-    </div>
+        </main>
+      </div>
+    </>
   )
 }

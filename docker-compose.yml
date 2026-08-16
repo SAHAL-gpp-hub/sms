@@ -63,6 +63,7 @@ services:
       # Copy .env.example → .env and fill in DATABASE_URL and SECRET_KEY.
       DATABASE_URL: ${DATABASE_URL}
       SECRET_KEY:   ${SECRET_KEY}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
       DB_ECHO: "false"   # Set to "true" to log all SQL — useful for debugging
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"

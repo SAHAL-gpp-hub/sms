@@ -54,6 +54,11 @@ class Settings(BaseSettings):
     LOGIN_MAX_FAILURES: int = 10        # max failures before lockout
     LOGIN_LOCKOUT_SECONDS: int = 900    # 15 minutes lockout window
 
+    # ── Password Reset ────────────────────────────────────────────────────
+    PASSWORD_RESET_CHANNEL_EMAIL: bool = True
+    PASSWORD_RESET_CHANNEL_SMS: bool = False
+    FRONTEND_URL: str = "http://localhost:3000"  # Override in production
+
     # ── Registration guard ────────────────────────────────────────────────
     # Set REGISTRATION_ENABLED=true only for first-run setup (creating the
     # first admin account). Disable immediately after.

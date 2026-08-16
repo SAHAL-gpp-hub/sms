@@ -820,3 +820,71 @@ async def run_notification_worker(stop_event: asyncio.Event) -> None:
             )
         except asyncio.TimeoutError:
             pass
+
+
+def enqueue_password_reset_email(db: Session, email: str, reset_link: str) -> None:
+    if not settings.PASSWORD_RESET_CHANNEL_EMAIL:
+        return
+    body = (
+        "Hello,\n\n"
+        "We received a request to reset your password for your school portal account.\n"
+        f"Click the link below to reset your password:\n\n{reset_link}\n\n"
+        "If you did not request this, please ignore this email. This link will expire in 15 minutes."
+    )
+    item = NotificationOutbox(
+        provider="email",
+        destination=email,
+        subject="Password Reset Request",
+        body=body,
+        payload={"notification_type": "password_reset"}
+    )
+    db.add(item)
+    db.flush()
+
+
+def enqueue_password_reset_sms(db: Session, phone: str, reset_link: str) -> None:
+    if not settings.PASSWORD_RESET_CHANNEL_SMS:
+        return
+    try:
+        destination = _normalize_indian_phone(phone)
+    except ValueError:
+        return  # Skip SMS if invalid phone
+
+    body = f"Your school portal password reset link: {reset_link} (Valid 15m)"
+    item = NotificationOutbox(
+        provider="sms",
+        destination=destination,
+        subject="Password Reset Request",
+        body=body,
+        payload={"notification_type": "password_reset"}
+    )
+    db.add(item)
+    db.flush()
+
+
+def enqueue_password_reset_confirmation(db: Session, email: str | None, phone: str | None) -> None:
+    body = "Your school portal password has been successfully reset. If you did not do this, please contact the school office immediately."
+    
+    if email and settings.PASSWORD_RESET_CHANNEL_EMAIL:
+        item = NotificationOutbox(
+            provider="email",
+            destination=email,
+            subject="Password Reset Confirmation",
+            body=body,
+            payload={"notification_type": "password_reset_confirmation"}
+        )
+        db.add(item)
+    elif phone and settings.PASSWORD_RESET_CHANNEL_SMS:
+        try:
+            destination = _normalize_indian_phone(phone)
+            item = NotificationOutbox(
+                provider="sms",
+                destination=destination,
+                subject="Password Reset Confirmation",
+                body=body,
+                payload={"notification_type": "password_reset_confirmation"}
+            )
+            db.add(item)
+        except ValueError:
+            pass
+    db.flush()
