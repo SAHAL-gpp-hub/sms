@@ -1,11 +1,18 @@
-from datetime import date
+from datetime import date, timedelta
 from typing import List, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.routers.auth import get_current_user, get_current_user_flexible, require_role, CurrentUser
+from app.core.security import create_access_token
+from app.routers.auth import (
+    CurrentUser,
+    _authenticate_token,
+    get_current_user,
+    oauth2_scheme_optional,
+    require_role,
+)
 from app.schemas.homework import (
     AttachmentResponse,
     CompletionResponse,
@@ -17,7 +24,12 @@ from app.schemas.homework import (
 )
 from app.services.homework_service import homework_service
 from app.services.file_storage_service import file_storage_service
-from app.models.base_models import HomeworkAttachment
+from app.models.base_models import (
+    Enrollment,
+    EnrollmentStatusEnum,
+    HomeworkAttachment,
+    TeacherClassAssignment,
+)
 
 router = APIRouter(prefix="/api/v1/homework", tags=["homework"])
 
@@ -199,16 +211,104 @@ async def upload_attachment(
     return attachment
 
 
-@router.get("/attachments/{attachment_id}/download")
-def download_attachment(
+_HOMEWORK_DOWNLOAD_TOKEN_TTL = 60
+
+
+def _ensure_homework_attachment_access(
+    db: Session,
+    current_user: CurrentUser,
+    attachment: HomeworkAttachment,
+):
+    homework = homework_service.get_homework_by_id(db, attachment.homework_id)
+    if current_user.role == "admin":
+        return homework
+    if current_user.role == "teacher":
+        if homework.teacher_id == current_user.id:
+            return homework
+        assigned = (
+            db.query(TeacherClassAssignment.id)
+            .filter_by(
+                teacher_id=current_user.id,
+                class_id=homework.class_id,
+                academic_year_id=homework.academic_year_id,
+            )
+            .first()
+        )
+        if assigned:
+            return homework
+    elif current_user.role == "parent":
+        if homework.status == "published" and current_user.linked_student_ids:
+            enrolled = (
+                db.query(Enrollment.id)
+                .filter(
+                    Enrollment.student_id.in_(current_user.linked_student_ids),
+                    Enrollment.class_id == homework.class_id,
+                    Enrollment.academic_year_id == homework.academic_year_id,
+                    Enrollment.status == EnrollmentStatusEnum.active,
+                )
+                .first()
+            )
+            if enrolled:
+                return homework
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="You do not have access to this homework attachment.",
+    )
+
+
+@router.get("/attachments/{attachment_id}/token")
+def get_attachment_download_token(
     attachment_id: int,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(get_current_user_flexible),
+    current_user: CurrentUser = Depends(require_role("admin", "teacher", "parent")),
 ):
     attachment = db.query(HomeworkAttachment).filter(HomeworkAttachment.id == attachment_id).first()
     if not attachment:
         raise HTTPException(status_code=404, detail="Attachment not found.")
 
+    _ensure_homework_attachment_access(db, current_user, attachment)
+    resource = f"attachment:{attachment_id}"
+    token = create_access_token(
+        subject=current_user.id,
+        role=current_user.role,
+        expires_delta=timedelta(seconds=_HOMEWORK_DOWNLOAD_TOKEN_TTL),
+        extra_claims={
+            "typ": "homework-download",
+            "resource": resource,
+            "av": current_user.auth_version,
+        },
+    )
+    return {"token": token, "expires_in": _HOMEWORK_DOWNLOAD_TOKEN_TTL, "resource": resource}
+
+
+@router.get("/attachments/{attachment_id}/download")
+def download_attachment(
+    attachment_id: int,
+    token_param: Optional[str] = Query(None, alias="token"),
+    token_header: Optional[str] = Depends(oauth2_scheme_optional),
+    db: Session = Depends(get_db),
+):
+    if token_header:
+        current_user = _authenticate_token(token_header, db)
+    elif token_param:
+        current_user = _authenticate_token(
+            token_param,
+            db,
+            expected_typ="homework-download",
+            expected_resource=f"attachment:{attachment_id}",
+        )
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    attachment = db.query(HomeworkAttachment).filter(HomeworkAttachment.id == attachment_id).first()
+    if not attachment:
+        raise HTTPException(status_code=404, detail="Attachment not found.")
+
+    _ensure_homework_attachment_access(db, current_user, attachment)
     full_path = file_storage_service.get_full_path(attachment.file_path)
     return FileResponse(
         path=full_path,

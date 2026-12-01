@@ -440,7 +440,13 @@ def invalidate_current_user_cache(user_id: int) -> None:
 # Dependency: get the current authenticated user from the token
 # ---------------------------------------------------------------------------
 
-def _authenticate_token(token: str, db: Session) -> CurrentUser:
+def _authenticate_token(
+    token: str,
+    db: Session,
+    *,
+    expected_typ: str | None = None,
+    expected_resource: str | None = None,
+) -> CurrentUser:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
@@ -450,12 +456,35 @@ def _authenticate_token(token: str, db: Session) -> CurrentUser:
         payload    = decode_access_token(token)
         if payload.get("purpose") not in (None, "access"):
             raise ValueError("Unsupported token purpose")
+        token_typ  = payload.get("typ")
+        token_res  = payload.get("resource")
         token_role = payload.get("role")
         token_av   = payload.get("av")
         user_id    = int(payload.get("sub"))
         jti        = payload.get("jti")
     except Exception:
         raise credentials_exception
+
+    if expected_typ is None:
+        if token_typ is not None:
+            raise credentials_exception
+    else:
+        if token_typ != expected_typ:
+            if token_typ is None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Scoped download token is required; full access JWTs are not accepted in query parameters.",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Download token does not match this endpoint.",
+            )
+        if expected_resource is not None and token_res != expected_resource:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Download token does not match this resource.",
+            )
 
     if token_role == "student":
         raise HTTPException(
@@ -532,21 +561,6 @@ def get_current_user(
     token: str = Depends(oauth2_scheme),
     db:    Session = Depends(get_db),
 ) -> CurrentUser:
-    return _authenticate_token(token, db)
-
-
-def get_current_user_flexible(
-    token_param: Optional[str] = Query(None, alias="token"),
-    token_header: Optional[str] = Depends(oauth2_scheme_optional),
-    db: Session = Depends(get_db),
-) -> CurrentUser:
-    token = token_header or token_param
-    if not token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
     return _authenticate_token(token, db)
 
 

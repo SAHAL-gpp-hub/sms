@@ -614,6 +614,20 @@ export const homeworkAPI = {
   uploadAttachment: (id, formData) => api.post(`/homework/${id}/attachments`, formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   }),
+  downloadAttachment: async (attachmentId, fileName = 'attachment') => {
+    const res = await api.get(`/homework/attachments/${attachmentId}/download`, {
+      responseType: 'blob',
+    })
+    const blobUrl = window.URL.createObjectURL(res.data)
+    const link = document.createElement('a')
+    link.href = blobUrl
+    link.download = fileName
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60_000)
+    return res
+  },
   getCompletions: (id) => api.get(`/homework/${id}/completions`),
   
   // Portal methods

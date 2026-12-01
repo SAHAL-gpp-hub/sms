@@ -3,7 +3,6 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 
 import { homeworkAPI, marksAPI } from '../../services/api'
-import { getToken } from '../../services/auth'
 import { usePortalContext } from '../../layouts/portalContext'
 import { PageHeader, EmptyState, StatusBadge, Select, Field } from '../../components/UI'
 
@@ -339,12 +338,16 @@ export default function PortalHomework() {
                       </div>
                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                         {hw.attachments.map((att) => (
-                          <a
+                          <button
                             key={att.id}
-                            href={`/api/v1/homework/attachments/${att.id}/download?token=${encodeURIComponent(getToken() || '')}`}
-                            target="_blank"
-                            rel="noreferrer"
+                            type="button"
+                            onClick={() => {
+                              homeworkAPI.downloadAttachment(att.id, att.file_name).catch(() => {
+                                toast.error('Failed to download attachment')
+                              })
+                            }}
                             className="portal-hw-att-link"
+                            style={{ cursor: 'pointer', font: 'inherit', textAlign: 'left' }}
                           >
                             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '240px' }}>
                               {att.file_name}
@@ -352,7 +355,7 @@ export default function PortalHomework() {
                             <span style={{ opacity: 0.6, fontSize: '0.75rem', fontWeight: 400 }}>
                               ({Math.round(att.file_size / 1024)} KB)
                             </span>
-                          </a>
+                          </button>
                         ))}
                       </div>
                     </div>

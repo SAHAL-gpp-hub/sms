@@ -1,8 +1,8 @@
 import React from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useParams, useNavigate, Link } from 'react-router-dom'
+import toast from 'react-hot-toast'
 import { homeworkAPI } from '../../services/api'
-import { getToken } from '../../services/auth'
 import { PageHeader, SectionPanel, StatusBadge, EmptyState, IconArrowLeft } from '../../components/UI'
 
 // Tinted KPI card — soft background block, muted uppercase label, bold colored value
@@ -194,14 +194,25 @@ export default function HomeworkDetail() {
                 <ul style={{ marginTop: 4, paddingLeft: 20 }}>
                   {hw.attachments.map((att) => (
                     <li key={att.id}>
-                      <a
-                        href={`/api/v1/homework/attachments/${att.id}/download?token=${encodeURIComponent(getToken() || '')}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        style={{ color: 'var(--brand-600)', textDecoration: 'underline' }}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          homeworkAPI.downloadAttachment(att.id, att.file_name).catch(() => {
+                            toast.error('Failed to download attachment')
+                          })
+                        }}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          cursor: 'pointer',
+                          color: 'var(--brand-600)',
+                          textDecoration: 'underline',
+                          font: 'inherit',
+                        }}
                       >
                         {att.file_name} ({Math.round(att.file_size / 1024)} KB)
-                      </a>
+                      </button>
                     </li>
                   ))}
                 </ul>
