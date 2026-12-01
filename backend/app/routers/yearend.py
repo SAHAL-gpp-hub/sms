@@ -48,9 +48,10 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.cache import response_cache
-from app.core.security import create_access_token, decode_access_token
+from app.core.security import create_access_token
 from app.models.base_models import AuditLog, AcademicYear, Class, Student
 from app.routers.auth import CurrentUser, require_role
+from app.routers.pdf import validate_pdf_download_token
 from app.services import yearend_service, calendar_service
 from app.services.enrollment_service import backfill_enrollments
 from app.pdf.report_pdf import render_tc_pdf
@@ -120,12 +121,7 @@ def download_tc(
     db: Session = Depends(get_db),
 ):
     """Generate TC PDF using a short-lived signed download token."""
-    try:
-        payload = decode_access_token(token or "")
-    except Exception as exc:
-        raise HTTPException(status_code=401, detail="Invalid or expired TC download token") from exc
-    if payload.get("typ") != "pdf-download" or payload.get("resource") != f"tc:{student_id}":
-        raise HTTPException(status_code=403, detail="TC download token does not match this student")
+    payload = validate_pdf_download_token(token, f"tc:{student_id}", db)
     signed_reason = payload.get("reason")
     signed_conduct = payload.get("conduct")
     if signed_reason != reason or signed_conduct != conduct:
@@ -136,7 +132,10 @@ def download_tc(
     return Response(
         content=pdf,
         media_type="application/pdf",
-        headers={"Content-Disposition": f"inline; filename=TC_{student_id}.pdf"},
+        headers={
+            "Content-Disposition": f"inline; filename=TC_{student_id}.pdf",
+            "Cache-Control": "no-store",
+        },
     )
 
 
@@ -147,16 +146,20 @@ def tc_pdf_token(
     conduct: str = Query(default="Good"),
     current_user: CurrentUser = Depends(require_role("admin")),
 ):
+    extra_claims: dict = {
+        "typ": "pdf-download",
+        "resource": f"tc:{student_id}",
+        "reason": reason,
+        "conduct": conduct,
+        "av": current_user.auth_version,
+    }
+    if current_user.session_jti:
+        extra_claims["sid"] = current_user.session_jti
     token = create_access_token(
         subject=current_user.id,
         role=current_user.role,
         expires_delta=timedelta(seconds=60),
-        extra_claims={
-            "typ": "pdf-download",
-            "resource": f"tc:{student_id}",
-            "reason": reason,
-            "conduct": conduct,
-        },
+        extra_claims=extra_claims,
     )
     return {"token": token, "expires_in": 60, "resource": f"tc:{student_id}"}
 

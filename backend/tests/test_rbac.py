@@ -876,23 +876,20 @@ class TestReportRBAC:
         res_class = client.get("/api/v1/pdf/token/report/defaulters", params={"class_id": cls_a_id}, headers=auth(admin_tok))
         assert res_class.status_code == 200
 
-    def test_teacher_can_generate_defaulter_token_only_for_assigned_class(self, client):
+    def test_teacher_cannot_generate_defaulter_token(self, client):
         admin_tok = token(client, "admin@test.com", "admin1234")
         teacher_a_tok = token(client, "teachera@test.com", "teacher1234")
         classes = client.get("/api/v1/setup/classes", headers=auth(admin_tok)).json()
         cls_a_id = next(c["id"] for c in classes if c["name"] == "5")
         cls_b_id = next(c["id"] for c in classes if c["name"] == "6")
 
-        # Teacher A assigned to Class A as Class Teacher:
-        # Can generate for Class A:
+        # SEC-07: Fee defaulters (JSON and PDF) are admin-only even for a student's Class Teacher.
         res_a = client.get("/api/v1/pdf/token/report/defaulters", params={"class_id": cls_a_id}, headers=auth(teacher_a_tok))
-        assert res_a.status_code == 200
+        assert res_a.status_code == 403
 
-        # Cannot generate for all classes:
         res_all = client.get("/api/v1/pdf/token/report/defaulters", headers=auth(teacher_a_tok))
-        assert res_all.status_code == 422
+        assert res_all.status_code == 403
 
-        # Cannot generate for Class B:
         res_b = client.get("/api/v1/pdf/token/report/defaulters", params={"class_id": cls_b_id}, headers=auth(teacher_a_tok))
         assert res_b.status_code == 403
 

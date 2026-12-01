@@ -14,7 +14,7 @@ Endpoints:
 """
 
 from typing import Optional
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 import hashlib
 import hmac
@@ -174,6 +174,7 @@ class CurrentUser:
     two_factor_channel: str | None = None
     two_factor_destination: str | None = None
     auth_version: int = 1
+    session_jti: Optional[str] = None
 
 
 def build_current_user(db: Session, user: User) -> CurrentUser:
@@ -440,6 +441,28 @@ def invalidate_current_user_cache(user_id: int) -> None:
 # Dependency: get the current authenticated user from the token
 # ---------------------------------------------------------------------------
 
+def is_jti_revoked(db: Session, jti: str | None, *, exp: float | int | None = None) -> bool:
+    """Return True when a token jti is present in Redis or DB TokenBlocklist."""
+    if not jti:
+        return False
+    if redis_client.exists(_blocklist_key(jti)):
+        return True
+    row = db.query(TokenBlocklist.id, TokenBlocklist.expires_at).filter_by(jti=jti).first()
+    if not row:
+        return False
+    if exp is not None:
+        ttl = max(1, int(exp - __import__("time").time()))
+    else:
+        row_exp = _as_utc(row.expires_at)
+        ttl = (
+            max(1, int((row_exp - _utcnow()).total_seconds()))
+            if row_exp
+            else settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+        )
+    redis_client.set(_blocklist_key(jti), "1", ex=ttl)
+    return True
+
+
 def _authenticate_token(
     token: str,
     db: Session,
@@ -493,28 +516,13 @@ def _authenticate_token(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    # PERF-04 FIX: Check Redis blocklist first (in-memory fast path).
-    # Only fall back to DB if Redis misses, to avoid a DB round-trip on every request.
-    if jti:
-        redis_hit = redis_client.exists(_blocklist_key(jti))
-        if redis_hit:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token has been revoked. Please log in again.",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        # Redis miss: fall through to DB check (source of truth)
-        if db.query(TokenBlocklist.id).filter_by(jti=jti).first():
-            # Populate Redis so the next request is faster
-            exp = payload.get("exp")
-            if exp:
-                ttl = max(1, int(exp - __import__("time").time()))
-                redis_client.set(_blocklist_key(jti), "1", ex=ttl)
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token has been revoked. Please log in again.",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+    # PERF-04 FIX: Check Redis + DB TokenBlocklist via shared helper.
+    if jti and is_jti_revoked(db, jti, exp=payload.get("exp")):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token has been revoked. Please log in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
     try:
         parsed_av = int(token_av) if token_av is not None else None
@@ -537,7 +545,7 @@ def _authenticate_token(
         if parsed_av < cached.auth_version:
             raise credentials_exception
         if cached.is_active and parsed_av == cached.auth_version:
-            return cached
+            return replace(cached, session_jti=jti)
 
     # Cache miss or newer auth_version: query DB and populate cache for next request.
     user = db.query(User).filter_by(id=user_id, is_active=True).first()
@@ -554,7 +562,7 @@ def _authenticate_token(
         raise credentials_exception
     cu = build_current_user(db, user)
     _cache_current_user(user_id, cu)
-    return cu
+    return replace(cu, session_jti=jti)
 
 
 def get_current_user(

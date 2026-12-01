@@ -8,8 +8,16 @@ from sqlalchemy.orm import Session
 from typing import Optional
 from app.core.database import SessionLocal, get_db
 from app.core.security import create_access_token, decode_access_token
-from app.models.base_models import Enrollment, FeePayment, StudentFee
-from app.routers.auth import CurrentUser, ensure_class_access, ensure_class_teacher_access, ensure_student_access, require_role, limiter
+from app.models.base_models import Enrollment, FeePayment, StudentFee, User
+from app.routers.auth import (
+    CurrentUser,
+    ensure_class_access,
+    ensure_class_teacher_access,
+    ensure_student_access,
+    is_jti_revoked,
+    limiter,
+    require_role,
+)
 from app.pdf import job_store
 from app.pdf.marksheet_pdf import render_marksheet_pdf
 from app.pdf.report_pdf import (
@@ -57,7 +65,7 @@ def _pdf_response(
     return Response(content=pdf, media_type="application/pdf", headers=headers)
 
 
-def _require_pdf_token(token: str | None, resource: str) -> None:
+def validate_pdf_download_token(token: str | None, resource: str, db: Session) -> dict:
     if not token:
         raise HTTPException(status_code=401, detail="PDF download token is required")
     try:
@@ -67,13 +75,51 @@ def _require_pdf_token(token: str | None, resource: str) -> None:
     if payload.get("typ") != "pdf-download" or payload.get("resource") != resource:
         raise HTTPException(status_code=403, detail="PDF download token does not match this resource")
 
+    # Offline notification links (WhatsApp/email) mint role="receipt" without an interactive session.
+    if payload.get("role") != "receipt":
+        sid = payload.get("sid")
+        if not sid or is_jti_revoked(db, sid):
+            raise HTTPException(
+                status_code=401,
+                detail="Session has been logged out. Please log in again.",
+            )
+        try:
+            user_id = int(payload.get("sub"))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=401, detail="Invalid PDF download token") from exc
+        user = db.query(User).filter_by(id=user_id, is_active=True).first()
+        if not user:
+            raise HTTPException(status_code=401, detail="Session user is no longer active")
+        current_av = int(getattr(user, "auth_version", 1) or 1)
+        try:
+            parsed_av = int(payload.get("av")) if payload.get("av") is not None else None
+        except (TypeError, ValueError):
+            parsed_av = None
+        if parsed_av is None or parsed_av != current_av:
+            raise HTTPException(
+                status_code=401,
+                detail="Session invalidated. Please log in again.",
+            )
+    return payload
+
+
+def _require_pdf_token(token: str | None, resource: str, db: Session) -> dict:
+    return validate_pdf_download_token(token, resource, db)
+
 
 def _pdf_token(current_user: CurrentUser, resource: str, ttl: int = _PDF_TOKEN_TTL) -> dict:
+    extra_claims: dict = {
+        "typ": "pdf-download",
+        "resource": resource,
+        "av": current_user.auth_version,
+    }
+    if current_user.session_jti:
+        extra_claims["sid"] = current_user.session_jti
     token = create_access_token(
         subject=current_user.id,
         role=current_user.role,
         expires_delta=timedelta(seconds=ttl),
-        extra_claims={"typ": "pdf-download", "resource": resource},
+        extra_claims=extra_claims,
     )
     return {"token": token, "expires_in": ttl, "resource": resource}
 
@@ -118,10 +164,8 @@ def class_marksheet_token(
 def defaulter_report_token(
     academic_year_id: Optional[int] = Query(None),
     class_id: Optional[int] = Query(None),
-    current_user: CurrentUser = Depends(require_role("admin", "teacher")),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ):
-    if current_user.role == "teacher":
-        ensure_class_teacher_access(current_user, class_id)
     return _pdf_token(
         current_user,
         f"report:defaulters:year={academic_year_id or 'all'}:class={class_id or 'all'}",
@@ -189,7 +233,7 @@ def generate_student_marksheet(
     token: str | None = Query(None),
     db: Session = Depends(get_db)
 ):
-    _require_pdf_token(token, f"marksheet:student:{student_id}:exam:{exam_id}:class:{class_id}")
+    _require_pdf_token(token, f"marksheet:student:{student_id}:exam:{exam_id}:class:{class_id}", db)
     pdf = render_marksheet_pdf(db, exam_id, class_id, student_id)
     if not pdf:
         raise HTTPException(status_code=404, detail="No marks found for this student")
@@ -226,7 +270,7 @@ def generate_class_marksheet(
     poll_url is intentionally path-only (no /api/v1 prefix) so the frontend
     Axios instance can prepend its configured baseURL without doubling it.
     """
-    _require_pdf_token(token, f"marksheet:class:{class_id}:exam:{exam_id}")
+    _require_pdf_token(token, f"marksheet:class:{class_id}:exam:{exam_id}", db)
     jid = job_store.create_job()
 
     def _run():
@@ -335,9 +379,10 @@ def defaulter_report(
     _require_pdf_token(
         token,
         f"report:defaulters:year={academic_year_id or 'all'}:class={class_id or 'all'}",
+        db,
     )
     pdf = render_defaulter_report(db, academic_year_id, class_id)
-    return _pdf_response(pdf, "defaulter_report.pdf", cacheable=True)
+    return _pdf_response(pdf, "defaulter_report.pdf")
 
 
 @router.get("/report/attendance")
@@ -350,7 +395,7 @@ def attendance_report(
     token: str | None = Query(None),
     db: Session = Depends(get_db)
 ):
-    _require_pdf_token(token, f"report:attendance:{class_id}:{year}:{month}")
+    _require_pdf_token(token, f"report:attendance:{class_id}:{year}:{month}", db)
     pdf = render_attendance_report(db, class_id, year, month)
     return _pdf_response(pdf, "attendance_report.pdf", cacheable=True)
 
@@ -364,7 +409,7 @@ def result_report(
     token: str | None = Query(None),
     db: Session = Depends(get_db)
 ):
-    _require_pdf_token(token, f"report:results:{exam_id}:{class_id}")
+    _require_pdf_token(token, f"report:results:{exam_id}:{class_id}", db)
     pdf = render_result_report(db, exam_id, class_id)
     if not pdf:
         raise HTTPException(status_code=404, detail="No marks found for this class")
@@ -379,7 +424,7 @@ def fee_receipt_pdf(
     token: str | None = Query(None),
     db: Session = Depends(get_db),
 ):
-    _require_pdf_token(token, f"receipt:{payment_id}")
+    _require_pdf_token(token, f"receipt:{payment_id}", db)
     pdf = render_fee_receipt_pdf(db, payment_id)
     if not pdf:
         raise HTTPException(status_code=404, detail="Payment receipt not found")

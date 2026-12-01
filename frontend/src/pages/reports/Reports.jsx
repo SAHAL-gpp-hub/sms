@@ -343,7 +343,8 @@ export default function Reports() {
           marginTop: 8,
         }}
       >
-        {/* Fee Defaulter */}
+        {/* Fee Defaulter (Admin-only financial report, SEC-07) */}
+        {!isTeacher && (
         <ReportCard
           icon={Icons.Defaulter}
           title="Fee Defaulter Report"
@@ -364,14 +365,13 @@ export default function Reports() {
               value={defClass}
               onChange={e => setDefClass(e.target.value)}
               options={defClassOptions}
-              placeholder={isTeacher && availableClasses.length === 0 ? "No assigned class" : "Select class"}
-              disabled={isTeacher && availableClasses.length <= 1}
+              placeholder="Select class"
             />
             <DownloadButton
               href="#"
               onClick={e => {
                 e.preventDefault()
-                if (defaulterLoading || (isTeacher && !defClass)) return
+                if (defaulterLoading) return
                 setDefaulterLoading(true)
                 const params = {}
                 if (defYear) params.academic_year_id = defYear
@@ -382,13 +382,10 @@ export default function Reports() {
               }}
               loading={defaulterLoading}
               label="Download Report"
-              disabled={isTeacher && (!defClass || availableClasses.length === 0)}
             />
-            {isTeacher && availableClasses.length === 0 && (
-              <HelperText>You are not assigned as a Class Teacher for any class</HelperText>
-            )}
           </div>
         </ReportCard>
+        )}
 
         {/* Attendance */}
         <ReportCard
