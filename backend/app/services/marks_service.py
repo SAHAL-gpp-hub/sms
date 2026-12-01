@@ -626,10 +626,12 @@ def get_marks(db: Session, exam_id: int, class_id: int, subject_ids: Optional[li
         db.query(Enrollment)
         .filter_by(class_id=class_id, academic_year_id=exam.academic_year_id if exam else None)
         .filter(Enrollment.status.in_(ACTIVE_ENROLLMENT_STATUSES))
-        .order_by(Enrollment.roll_number)   # sort at DB level
         .all()
         if exam and exam.academic_year_id else []
     )
+    from app.services.enrollment_service import roll_sort_key
+
+    enrollments.sort(key=lambda e: roll_sort_key(e.roll_number))
 
     enrollment_ids   = [e.id for e in enrollments]
     student_id_list  = [e.student_id for e in enrollments]

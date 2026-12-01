@@ -465,7 +465,10 @@ def generate_candidate_list(db: Session, class_id: int) -> list[dict]:
             EnrollmentStatusEnum.on_hold,
             EnrollmentStatusEnum.provisional,
         ]),
-    ).order_by(Enrollment.roll_number).all()
+    ).all()
+    from app.services.enrollment_service import roll_sort_key
+
+    enrollments.sort(key=lambda e: roll_sort_key(e.roll_number))
     students = [enrollment.student for enrollment in enrollments if enrollment.student]
     enrollment_by_student = {enrollment.student_id: enrollment for enrollment in enrollments}
 

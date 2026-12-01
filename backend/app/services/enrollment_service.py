@@ -43,6 +43,14 @@ OPEN_ENROLLMENT_STATUSES = (
 )
 
 
+def roll_sort_key(roll_number: object) -> tuple[int, int, str]:
+    """Numeric-first sort key for roll numbers (1, 2, ..., 10, 11; non-numeric last)."""
+    raw = "" if roll_number is None else str(roll_number).strip()
+    if raw.isdigit():
+        return (0, int(raw), raw)
+    return (1, 0, raw.lower())
+
+
 def close_open_enrollments(
     db: Session,
     student_id: int,
@@ -103,7 +111,9 @@ def list_enrollments(
         q = q.filter(Enrollment.status == status)
     if student_id:
         q = q.filter(Enrollment.student_id == student_id)
-    return q.order_by(Enrollment.roll_number).all()
+    rows = q.all()
+    rows.sort(key=lambda e: roll_sort_key(e.roll_number))
+    return rows
 
 
 def get_class_roll_list(db: Session, class_id: int, academic_year_id: int) -> list[dict]:
@@ -114,9 +124,9 @@ def get_class_roll_list(db: Session, class_id: int, academic_year_id: int) -> li
         db.query(Enrollment)
         .filter_by(class_id=class_id, academic_year_id=academic_year_id)
         .filter(Enrollment.status.in_(["active", "retained", "provisional"]))
-        .order_by(Enrollment.roll_number)
         .all()
     )
+    enrollments.sort(key=lambda e: roll_sort_key(e.roll_number))
 
     # H1 fix: previously fired one Student query per enrollment. Pre-fetch all
     # students for this class in one query.

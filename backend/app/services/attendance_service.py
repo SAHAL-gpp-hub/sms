@@ -33,6 +33,7 @@ from app.models.base_models import (
 )
 from app.schemas.attendance import AttendanceEntry
 from app.services.calendar_service import count_working_days, count_working_days_for_month
+from app.services.enrollment_service import roll_sort_key
 
 
 ACTIVE_ENROLLMENT_STATUSES = (
@@ -212,7 +213,7 @@ def get_attendance_for_date(db: Session, class_id: int, query_date: date):
             "roll_number":  e.roll_number,
             "status":       att_map.get(e.id, "UNMARKED"),
         }
-        for e in sorted(enrollments, key=lambda x: int(x.roll_number) if str(x.roll_number or "").isdigit() else 9999)
+        for e in sorted(enrollments, key=lambda x: roll_sort_key(x.roll_number))
     ]
 
 
@@ -292,7 +293,7 @@ def get_monthly_summary(db: Session, class_id: int, year: int, month: int) -> li
             "low_attendance":     percentage < 75,
         })
 
-    results.sort(key=lambda x: x["roll_number"] or 9999)
+    results.sort(key=lambda x: roll_sort_key(x["roll_number"]))
     return results
 
 
@@ -366,7 +367,7 @@ def get_monthly_summary_bulk(db: Session, academic_year_id: int, year: int, mont
             "low_attendance": percentage < 75,
         })
 
-    results.sort(key=lambda x: (x["class_name"], x["roll_number"] or 9999, x["student_name"]))
+    results.sort(key=lambda x: (x["class_name"], roll_sort_key(x["roll_number"]), x["student_name"]))
     return results
 
 
