@@ -10,7 +10,7 @@
 import { useState, useEffect } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { getAuthUser, clearToken } from '../services/auth'
-import { portalAPI } from '../services/api'
+import { authAPI, portalAPI } from '../services/api'
 import { PortalContext } from './portalContext'
 import { SCHOOL_NAME } from '../config'
 
@@ -225,7 +225,16 @@ export default function PortalLayout() {
       .catch(() => {})
   }, [selectedChildId])
 
-  const handleLogout = () => { clearToken(); navigate('/login') }
+  const handleLogout = async () => {
+    try {
+      await authAPI.logout()
+    } catch {
+      // Local sign-out should still complete if the token already expired.
+    } finally {
+      clearToken()
+      navigate('/login')
+    }
+  }
 
   // Header display values
   const displayName = profile?.name_en
