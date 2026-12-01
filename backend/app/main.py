@@ -449,8 +449,8 @@ async def job_status_socket(websocket: WebSocket, job_id: int, token: str):
                 job = db.query(OperationJob).filter_by(id=job_id).first()
                 # SEC-03 FIX: enforce ownership — non-admin users can only watch their own jobs.
                 if not job or (
-                    job.user_id is not None
-                    and job.user_id != user_id
+                    job.actor_user_id is not None
+                    and job.actor_user_id != user_id
                     and ws_user_role != "admin"
                 ):
                     await websocket.send_json({"status": "not_found"})

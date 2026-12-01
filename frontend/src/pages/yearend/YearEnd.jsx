@@ -591,30 +591,71 @@ function PromotionTab({ years, onRefresh }) {
     setResult(null)
   }
 
-  const waitForJob = (job, onUpdate) => new Promise(resolve => {
+  const waitForJob = (job, onUpdate) => new Promise((resolve, reject) => {
+    let settled = false
+    let timer = null
+    let socket = null
+    const cleanup = () => {
+      if (timer) {
+        clearInterval(timer)
+        timer = null
+      }
+      if (socket && socket.readyState <= WebSocket.OPEN) {
+        try {
+          socket.close()
+        } catch {
+          // ignore close errors during cleanup
+        }
+      }
+    }
     const finish = data => {
       onUpdate?.(data)
-      if (['completed', 'failed', 'cancelled'].includes(data.status)) resolve(data)
-      return ['completed', 'failed', 'cancelled'].includes(data.status)
+      if (!settled && ['completed', 'failed', 'cancelled'].includes(data.status)) {
+        settled = true
+        cleanup()
+        resolve(data)
+        return true
+      }
+      return false
     }
     if (finish(job)) return
-    const socket = jobsAPI.openJobSocket(job.id)
-    if (socket) {
-      socket.onmessage = event => {
-        const data = JSON.parse(event.data)
-        if (finish(data)) socket.close()
-      }
-      socket.onerror = () => socket.close()
-      socket.onclose = async () => {
+
+    const pollOnce = async () => {
+      if (settled) return
+      try {
         const latest = await jobsAPI.get(job.id)
-        resolve(latest.data)
+        finish(latest.data)
+      } catch (err) {
+        if (!settled) {
+          settled = true
+          cleanup()
+          reject(err)
+        }
       }
-      return
     }
-    const timer = setInterval(async () => {
-      const latest = await jobsAPI.get(job.id)
-      if (finish(latest.data)) clearInterval(timer)
-    }, 2000)
+
+    timer = setInterval(pollOnce, 1000)
+
+    try {
+      socket = jobsAPI.openJobSocket(job.id)
+      if (socket) {
+        socket.onmessage = event => {
+          try {
+            finish(JSON.parse(event.data))
+          } catch {
+            // rely on interval poll if WS payload is malformed
+          }
+        }
+        socket.onerror = () => {
+          // polling timer remains active if WebSocket fails
+        }
+        socket.onclose = () => {
+          if (!settled) pollOnce()
+        }
+      }
+    } catch {
+      // polling timer handles updates cleanly
+    }
   })
 
   const handlePromote = async () => {

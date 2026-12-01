@@ -208,9 +208,9 @@ export function ConfirmModal({ open, title, message, confirmLabel = 'Confirm', c
         <h3 id={titleId} style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '8px' }}>
           {title}
         </h3>
-        <p id={descId} style={{ fontSize: '13.5px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+        <div id={descId} style={{ fontSize: '13.5px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
           {message}
-        </p>
+        </div>
         <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', marginTop: '24px' }}>
           <button className="btn btn-secondary" onClick={onCancel} disabled={loading}>
             Cancel

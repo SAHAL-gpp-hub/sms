@@ -29,6 +29,11 @@ export default defineConfig({
                 // Uncomment the line below if you need to strip /api prefix:
                 // rewrite: (path) => path.replace(/^\/api/, ''),
             },
+            '/ws': {
+                target: 'http://localhost:8000',
+                ws: true,
+                changeOrigin: true,
+            },
         },
     },
     preview: {
@@ -36,6 +41,11 @@ export default defineConfig({
         proxy: {
             '/api': {
                 target: 'http://localhost:8000',
+                changeOrigin: true,
+            },
+            '/ws': {
+                target: 'http://localhost:8000',
+                ws: true,
                 changeOrigin: true,
             },
         },
