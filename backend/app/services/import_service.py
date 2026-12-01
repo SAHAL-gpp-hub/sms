@@ -279,6 +279,50 @@ def _normalize_cell(value: Any) -> str:
     return str(value).strip()
 
 
+_TEMPLATE_HINT_MAP = {
+    key: f'{label}\n{notes}' if notes else label
+    for key, label, _example, notes, _required in TEMPLATE_COLUMNS
+}
+_KNOWN_HEADER_KEYS = (
+    REQUIRED_COLUMNS
+    | {key for key, *_ in TEMPLATE_COLUMNS}
+    | set(HEADER_ALIASES.values())
+)
+
+
+def _is_template_hint_row(row: dict[str, str]) -> bool:
+    matches = sum(
+        1 for key, expected in _TEMPLATE_HINT_MAP.items()
+        if row.get(key) == expected
+    )
+    return matches >= 4
+
+
+def _is_template_legend_row(values: tuple[Any, ...]) -> bool:
+    non_empty = [str(v).strip() for v in values if v is not None and str(v).strip()]
+    if len(non_empty) != 1:
+        return False
+    text = non_empty[0]
+    return 'Amber = REQUIRED column' in text and 'Dates must be YYYY-MM-DD' in text
+
+
+def _detect_xlsx_header_index(candidates: list[tuple[Any, ...]]) -> int:
+    best_idx = 0
+    best_score = -1
+    for idx, row_vals in enumerate(candidates):
+        if not row_vals:
+            continue
+        matched = {
+            _normalize_header(cell)
+            for cell in row_vals
+            if cell is not None and str(cell).strip()
+        } & _KNOWN_HEADER_KEYS
+        if len(matched) > best_score:
+            best_score = len(matched)
+            best_idx = idx
+    return best_idx if best_score >= 2 else 0
+
+
 def _read_rows(filename: str, file_bytes: bytes) -> tuple[str, list[str], list[dict[str, str]]]:
     ext = Path(filename or '').suffix.lower()
     if ext not in SUPPORTED_EXTENSIONS:
@@ -300,17 +344,29 @@ def _read_rows(filename: str, file_bytes: bytes) -> tuple[str, list[str], list[d
         return 'csv', headers, rows
 
     workbook = load_workbook(BytesIO(file_bytes), read_only=True, data_only=True)
-    sheet = workbook.active
-    raw_headers = next(sheet.iter_rows(min_row=1, max_row=1, values_only=True), None)
-    if not raw_headers:
-        raise ImportValidationError('XLSX file is missing a header row.')
-    headers = [_normalize_header(f) for f in raw_headers]
-    rows = []
-    for values in sheet.iter_rows(min_row=2, values_only=True):
-        row = {headers[i]: _normalize_cell(v) for i, v in enumerate(values) if i < len(headers)}
-        if any(row.values()):
-            rows.append(row)
-    return 'xlsx', headers, rows
+    try:
+        sheet = workbook.active
+        candidate_rows = list(sheet.iter_rows(min_row=1, max_row=5, values_only=True))
+        if not candidate_rows:
+            raise ImportValidationError('XLSX file is missing a header row.')
+        header_idx = _detect_xlsx_header_index(candidate_rows)
+        raw_headers = candidate_rows[header_idx]
+        if not raw_headers:
+            raise ImportValidationError('XLSX file is missing a header row.')
+        headers = [_normalize_header(f) for f in raw_headers]
+        rows = []
+        data_min_row = header_idx + 2
+        for offset, values in enumerate(sheet.iter_rows(min_row=data_min_row, values_only=True)):
+            if _is_template_legend_row(values):
+                continue
+            row = {headers[i]: _normalize_cell(v) for i, v in enumerate(values) if i < len(headers)}
+            if offset == 0 and _is_template_hint_row(row):
+                continue
+            if any(row.values()):
+                rows.append(row)
+        return 'xlsx', headers, rows
+    finally:
+        workbook.close()
 
 
 def _parse_date(value: str, field_name: str) -> date:
