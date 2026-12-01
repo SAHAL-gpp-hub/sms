@@ -161,6 +161,7 @@ class CurrentUser:
     two_factor_enabled: bool = False
     two_factor_channel: str | None = None
     two_factor_destination: str | None = None
+    auth_version: int = 1
 
 
 def build_current_user(db: Session, user: User) -> CurrentUser:
@@ -205,6 +206,7 @@ def build_current_user(db: Session, user: User) -> CurrentUser:
         two_factor_enabled=bool(user.two_factor_enabled),
         two_factor_channel=user.two_factor_channel,
         two_factor_destination=user.two_factor_destination,
+        auth_version=int(getattr(user, "auth_version", 1) or 1),
     )
 
 
@@ -290,6 +292,7 @@ def issue_access_payload(db: Session, user: User) -> Token:
         subject=user.id,
         role=user.role,
         expires_delta=timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+        extra_claims={"av": int(getattr(user, "auth_version", 1) or 1)},
     )
     return Token(
         requires_2fa=False,
@@ -431,6 +434,7 @@ def _authenticate_token(token: str, db: Session) -> CurrentUser:
         if payload.get("purpose") not in (None, "access"):
             raise ValueError("Unsupported token purpose")
         token_role = payload.get("role")
+        token_av   = payload.get("av")
         user_id    = int(payload.get("sub"))
         jti        = payload.get("jti")
     except Exception:
@@ -485,6 +489,13 @@ def _authenticate_token(token: str, db: Session) -> CurrentUser:
             detail="Student portal accounts are no longer supported." if user and user.role == "student" else "Could not validate credentials",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    current_av = int(getattr(user, "auth_version", 1) or 1)
+    try:
+        parsed_av = int(token_av) if token_av is not None else None
+    except (TypeError, ValueError):
+        parsed_av = None
+    if parsed_av is None or parsed_av != current_av:
+        raise credentials_exception
     cu = build_current_user(db, user)
     _cache_current_user(user_id, cu)
     return cu
@@ -1014,15 +1025,17 @@ def reset_password(
         PasswordResetToken.token_hash == token_hash
     ).first()
 
-    if not reset_token or reset_token.used_at is not None or reset_token.expires_at < now:
+    if not reset_token or reset_token.used_at is not None or _as_utc(reset_token.expires_at) < now:
         raise HTTPException(status_code=400, detail="Invalid or expired reset token")
 
     user = db.query(User).filter(User.id == reset_token.user_id).first()
     if not user or not user.is_active:
         raise HTTPException(status_code=400, detail="Invalid or expired reset token")
 
-    # Update password
+    # Update password and rotate auth_version so all pre-reset JWTs are rejected
     user.password_hash = get_password_hash(payload.new_password)
+    user.auth_version = int(getattr(user, "auth_version", 1) or 1) + 1
+    invalidate_current_user_cache(user.id)
     
     # Mark token as used
     reset_token.used_at = now

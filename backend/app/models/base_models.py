@@ -728,6 +728,7 @@ class User(Base):
     two_factor_enabled = Column(Boolean, nullable=False, default=False)
     two_factor_channel = Column(String(20), nullable=True)
     two_factor_destination = Column(String(255), nullable=True)
+    auth_version = Column(Integer, nullable=False, server_default="1", default=1)
 
 
 class TeacherClassAssignment(Base):

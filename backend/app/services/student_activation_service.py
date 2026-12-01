@@ -611,7 +611,11 @@ def complete_registration(db: Session, activation_token: str, password: str) -> 
         )
         db.flush()
         current_user = build_current_user(db, user)
-        token = create_access_token(subject=user.id, role=user.role)
+        token = create_access_token(
+            subject=user.id,
+            role=user.role,
+            extra_claims={"av": int(getattr(user, "auth_version", 1) or 1)},
+        )
         response = Token(
             access_token=token,
             user_id=user.id,
