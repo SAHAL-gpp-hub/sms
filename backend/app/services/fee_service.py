@@ -38,6 +38,7 @@ from app.schemas.fee import (
     FeeHeadCreate, FeeStructureCreate, PaymentCreate,
     StudentLedger, StudentLedgerItem,
 )
+from app.services.academic_year_service import ensure_academic_year_open
 from app.services.audit_service import log_data_change, model_snapshot
 from app.services.student_service import ensure_enrollments_for_legacy_students
 
@@ -114,6 +115,7 @@ def create_fee_head(db: Session, data: FeeHeadCreate):
 # ──────────────────────────────────────────────────────────────
 
 def create_fee_structure(db: Session, data: FeeStructureCreate):
+    ensure_academic_year_open(db, data.academic_year_id)
     if Decimal(str(data.amount)) <= 0:
         raise ValueError("Fee amount must be greater than 0")
 
@@ -196,6 +198,7 @@ def get_fee_structure(db: Session, fs_id: int):
 def delete_fee_structure(db: Session, fs_id: int):
     fs = db.query(FeeStructure).filter_by(id=fs_id).first()
     if fs:
+        ensure_academic_year_open(db, fs.academic_year_id)
         class_ids = get_same_standard_class_ids(db, fs.class_id, fs.academic_year_id)
         matches = db.query(FeeStructure).filter(
             FeeStructure.class_id.in_(class_ids),
@@ -241,6 +244,8 @@ def assign_fees_to_class(
             or (structure_year[0] if structure_year else None)
             or 1
         )
+
+    ensure_academic_year_open(db, academic_year_id)
 
     structures = (
         db.query(FeeStructure)

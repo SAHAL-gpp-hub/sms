@@ -137,7 +137,10 @@ def delete_subject(
     Soft-deletes if mark history exists; hard-deletes otherwise.
     Returns {"deleted": true, "soft": true/false}.
     """
-    subject = marks_service.delete_subject(db, subject_id)
+    try:
+        subject = marks_service.delete_subject(db, subject_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not subject:
         raise HTTPException(status_code=404, detail="Subject not found")
     return {"deleted": True, "soft": not subject.is_active if hasattr(subject, 'is_active') else False}
@@ -149,7 +152,10 @@ def seed_subjects_by_path(
     db: Session = Depends(get_db),
     _: CurrentUser = Depends(require_role("admin")),
 ):
-    count = marks_service.seed_subjects(db, class_id)
+    try:
+        count = marks_service.seed_subjects(db, class_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"message": f"Seeded {count} subjects"}
 
 
@@ -162,7 +168,10 @@ def seed_subjects_by_body(
     target_id = data.class_id or data.standard
     if not target_id:
         raise HTTPException(status_code=422, detail="Provide class_id or standard")
-    count = marks_service.seed_subjects(db, target_id)
+    try:
+        count = marks_service.seed_subjects(db, target_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"message": f"Seeded {count} subjects"}
 
 
@@ -202,7 +211,10 @@ def create_exam(
     db: Session = Depends(get_db),
     _: CurrentUser = Depends(require_role("admin")),
 ):
-    return marks_service.create_exam(db, data)
+    try:
+        return marks_service.create_exam(db, data)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.delete("/exams/{exam_id}")
@@ -211,7 +223,10 @@ def delete_exam(
     db: Session = Depends(get_db),
     _: CurrentUser = Depends(require_role("admin")),
 ):
-    marks_service.delete_exam(db, exam_id)
+    try:
+        marks_service.delete_exam(db, exam_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"message": "Deleted"}
 
 
@@ -284,6 +299,8 @@ def clear_exam_configs(
         marks_service.upsert_exam_subject_configs(db, exam_id, [])
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"message": "All exam subject configs cleared"}
 
 

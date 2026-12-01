@@ -212,7 +212,10 @@ def delete_fee_structure(
     db: Session = Depends(get_db),
     _: CurrentUser = Depends(require_role("admin")),
 ):
-    fs = fee_service.delete_fee_structure(db, fs_id)
+    try:
+        fs = fee_service.delete_fee_structure(db, fs_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not fs:
         raise HTTPException(status_code=404, detail="Fee structure not found")
     _invalidate_fee_caches()
@@ -242,7 +245,10 @@ def assign_fees(
             )
         academic_year_id = year.id
 
-    count = fee_service.assign_fees_to_class(db, class_id, academic_year_id)
+    try:
+        count = fee_service.assign_fees_to_class(db, class_id, academic_year_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     # ISSUE 2 FIX: surface a clear message when 0 fees were assigned so the
     # operator knows there is a year/class mismatch rather than assuming success.
@@ -278,7 +284,10 @@ def assign_fees_body(
             )
         academic_year_id = year.id
 
-    count = fee_service.assign_fees_to_class(db, class_id, academic_year_id)
+    try:
+        count = fee_service.assign_fees_to_class(db, class_id, academic_year_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if count == 0:
         _invalidate_fee_caches()
         return {

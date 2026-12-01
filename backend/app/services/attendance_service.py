@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from app.models.base_models import (
     Attendance, AcademicYear, Class, Enrollment, EnrollmentStatusEnum,
-    FeePayment, FeeStructure, Student, StudentFee, StudentStatusEnum,
+    FeePayment, FeeStructure, Student, StudentFee, StudentStatusEnum, YearStatusEnum,
 )
 from app.schemas.attendance import AttendanceEntry
 from app.services.calendar_service import count_working_days, count_working_days_for_month
@@ -145,6 +145,8 @@ def mark_attendance_bulk(db: Session, entries: list[AttendanceEntry]):
         if not cls:
             raise ValueError(f"Class {enrollment.class_id} not found")
         year = years_by_id.get(cls.academic_year_id)
+        if year and year.status == YearStatusEnum.closed:
+            raise ValueError(f"Academic year '{year.label}' is closed and cannot be modified.")
         if year and not (year.start_date <= entry.date <= year.end_date):
             raise ValueError(f"{entry.date} is outside academic year {year.label}")
         resolved_entries.append((entry, enrollment))

@@ -27,6 +27,7 @@ from app.models.base_models import (
     ExamSubjectConfig,
 )
 from app.core.constants import CLASS_ORDER
+from app.services.academic_year_service import ensure_academic_year_open
 from app.services.student_service import ensure_enrollments_for_legacy_students
 from app.schemas.marks import (
     SubjectCreate, SubjectUpdate, ExamCreate, MarkEntry,
@@ -164,6 +165,7 @@ def upsert_exam_subject_configs(
     exam = db.query(Exam).filter_by(id=exam_id).first()
     if not exam:
         raise LookupError(f"Exam {exam_id} not found")
+    ensure_academic_year_open(db, exam.academic_year_id)
 
     # FIX: validate all subjects in ONE query instead of one query per config
     if configs:
@@ -222,6 +224,7 @@ def seed_subjects(db: Session, class_id: int) -> int:
     cls = db.query(Class).filter_by(id=class_id).first()
     if not cls:
         return 0
+    ensure_academic_year_open(db, cls.academic_year_id)
     subjects = GSEB_SUBJECTS.get(cls.name, [])
     has_col  = _has_is_active_column(db)
     count    = 0
@@ -259,6 +262,8 @@ def get_subjects(db: Session, class_id: Optional[int] = None, include_inactive: 
 
 
 def create_subject(db: Session, data: SubjectCreate) -> Subject:
+    cls_year_id = db.query(Class.academic_year_id).filter_by(id=data.class_id).scalar()
+    ensure_academic_year_open(db, cls_year_id)
     has_col = _has_is_active_column(db)
     existing = db.query(Subject).filter_by(name=data.name, class_id=data.class_id).first()
 
@@ -297,6 +302,8 @@ def update_subject(db: Session, subject_id: int, data: SubjectUpdate) -> Optiona
     s = db.query(Subject).filter_by(id=subject_id).first()
     if not s:
         return None
+    cls_year_id = db.query(Class.academic_year_id).filter_by(id=s.class_id).scalar()
+    ensure_academic_year_open(db, cls_year_id)
 
     update_fields = data.model_dump(exclude_unset=True)
 
@@ -322,6 +329,8 @@ def delete_subject(db: Session, subject_id: int) -> Optional[Subject]:
     s = db.query(Subject).filter_by(id=subject_id).first()
     if not s:
         return None
+    cls_year_id = db.query(Class.academic_year_id).filter_by(id=s.class_id).scalar()
+    ensure_academic_year_open(db, cls_year_id)
     has_marks = db.query(Mark).filter_by(subject_id=subject_id).first()
     has_col   = _has_is_active_column(db)
     if has_marks and has_col:
@@ -348,6 +357,10 @@ def get_exams(db: Session, class_id: int = None, academic_year_id: int = None):
 
 
 def create_exam(db: Session, data: ExamCreate) -> Exam:
+    year_id = data.academic_year_id
+    if year_id is None:
+        year_id = db.query(Class.academic_year_id).filter_by(id=data.class_id).scalar()
+    ensure_academic_year_open(db, year_id)
     e = Exam(**data.model_dump())
     db.add(e)
     db.commit()
@@ -358,6 +371,7 @@ def create_exam(db: Session, data: ExamCreate) -> Exam:
 def delete_exam(db: Session, exam_id: int) -> Optional[Exam]:
     e = db.query(Exam).filter_by(id=exam_id).first()
     if e:
+        ensure_academic_year_open(db, e.academic_year_id)
         db.delete(e)
         db.commit()
     return e
@@ -389,6 +403,8 @@ def bulk_save_marks(db: Session, entries: list[MarkEntry]):
         exam.id: exam
         for exam in db.query(Exam).filter(Exam.id.in_(exam_ids)).all()
     }
+    for year_id in {exam.academic_year_id for exam in exams_by_id.values() if exam.academic_year_id is not None}:
+        ensure_academic_year_open(db, year_id)
     enrollments_by_id = {
         enrollment.id: enrollment
         for enrollment in (
