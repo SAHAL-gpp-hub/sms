@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.config import settings
 from app.core.security import create_access_token, get_password_hash
-from app.models.base_models import AcademicYear, AuditLog, AuditOperationEnum, Branch, Class, CorrectionRequestStatusEnum, DataAuditActionEnum, NotificationOutbox, ProfileCorrectionRequest, Student, StudentActivationRequest, StudentStatusEnum, Subject, TeacherClassAssignment, User
+from app.models.base_models import AcademicYear, AuditLog, AuditOperationEnum, AuthRefreshSession, Branch, Class, CorrectionRequestStatusEnum, DataAuditActionEnum, NotificationOutbox, ProfileCorrectionRequest, Student, StudentActivationRequest, StudentStatusEnum, Subject, TeacherClassAssignment, User
 from app.routers.auth import CurrentUser, invalidate_current_user_cache, require_role
 from app.services.audit_service import log_data_change, model_snapshot
 from app.services import student_activation_service
@@ -418,7 +418,9 @@ def update_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     updates = data.model_dump(exclude_unset=True)
-    if "role" in updates and updates["role"] != user.role:
+    role_changed = "role" in updates and updates["role"] != user.role
+    deactivated = "is_active" in updates and updates["is_active"] is False and user.is_active
+    if role_changed:
         if user.role == "admin":
             raise HTTPException(status_code=403, detail="Admin roles cannot be changed through this endpoint")
         if updates["role"] == "admin":
@@ -428,11 +430,18 @@ def update_user(
 
     for key, value in updates.items():
         setattr(user, key, value)
+    if role_changed or deactivated:
+        user.auth_version = int(getattr(user, "auth_version", 1) or 1) + 1
+        db.query(AuthRefreshSession).filter(
+            AuthRefreshSession.user_id == user.id,
+            AuthRefreshSession.revoked_at.is_(None),
+        ).update({"revoked_at": datetime.now(timezone.utc)}, synchronize_session=False)
     try:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail="User email already exists") from exc
+    invalidate_current_user_cache(user.id)
     db.refresh(user)
     return _user_out(db, user)
 
@@ -510,6 +519,7 @@ def update_user_2fa(
         user.two_factor_channel = None
         user.two_factor_destination = None
     db.commit()
+    invalidate_current_user_cache(user.id)
     db.refresh(user)
     return user
 
@@ -525,7 +535,13 @@ def reset_password(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     user.password_hash = get_password_hash(data.new_password)
+    user.auth_version = int(getattr(user, "auth_version", 1) or 1) + 1
+    db.query(AuthRefreshSession).filter(
+        AuthRefreshSession.user_id == user.id,
+        AuthRefreshSession.revoked_at.is_(None),
+    ).update({"revoked_at": datetime.now(timezone.utc)}, synchronize_session=False)
     db.commit()
+    invalidate_current_user_cache(user.id)
     return {"message": "Password reset successfully"}
 
 
@@ -539,7 +555,13 @@ def delete_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     user.is_active = False
+    user.auth_version = int(getattr(user, "auth_version", 1) or 1) + 1
+    db.query(AuthRefreshSession).filter(
+        AuthRefreshSession.user_id == user.id,
+        AuthRefreshSession.revoked_at.is_(None),
+    ).update({"revoked_at": datetime.now(timezone.utc)}, synchronize_session=False)
     db.commit()
+    invalidate_current_user_cache(user.id)
     return {"message": "User deactivated successfully"}
 
 
@@ -600,6 +622,7 @@ def assign_teacher_class(
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail="Teacher assignment already exists") from exc
+    invalidate_current_user_cache(teacher_id)
     db.refresh(assignment)
     return assignment
 
@@ -624,6 +647,7 @@ def remove_teacher_assignment(
     db.commit()
     if deleted == 0:
         raise HTTPException(status_code=404, detail="Teacher assignment not found")
+    invalidate_current_user_cache(teacher_id)
     return {"message": "Assignment removed successfully"}
 
 
@@ -656,8 +680,12 @@ def link_portal_user(
     student = db.query(Student).filter_by(id=data.student_id).first()
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
+    old_parent_user_id = student.parent_user_id
     student.parent_user_id = user.id
     db.commit()
+    invalidate_current_user_cache(user.id)
+    if old_parent_user_id and old_parent_user_id != user.id:
+        invalidate_current_user_cache(old_parent_user_id)
     return {"message": "Portal account linked successfully"}
 
 
@@ -925,7 +953,6 @@ def unlink_parent_from_student(
 
     old_parent_user_id = student.parent_user_id
     student.parent_user_id = None
-    invalidate_current_user_cache(old_parent_user_id)
     db.add(AuditLog(
         operation=AuditOperationEnum.student_activation_failed,
         performed_by=current_user.id,
@@ -941,6 +968,7 @@ def unlink_parent_from_student(
         }),
     ))
     db.commit()
+    invalidate_current_user_cache(old_parent_user_id)
     return {
         "message": "Parent account unlinked successfully",
         "student_id": student.id,

@@ -200,6 +200,10 @@ def _persist_student(
         if auto_commit:
             db.commit()
             db.refresh(student)
+        if student.parent_user_id:
+            from app.routers.auth import invalidate_current_user_cache
+
+            invalidate_current_user_cache(student.parent_user_id)
         return student
 
     try:
@@ -432,9 +436,14 @@ def delete_student(db: Session, student_id: int, actor_user_id: int | None = Non
     if not student or student.status == StudentStatusEnum.Left:
         return False
     old_snapshot = model_snapshot(student)
+    parent_user_id = student.parent_user_id
     student.status = StudentStatusEnum.Left
     db.commit()
     db.refresh(student)
+    if parent_user_id:
+        from app.routers.auth import invalidate_current_user_cache
+
+        invalidate_current_user_cache(parent_user_id)
     log_data_change(
         db,
         user_id=actor_user_id,

@@ -287,6 +287,7 @@ def create_refresh_session(
 
 
 def issue_access_payload(db: Session, user: User) -> Token:
+    invalidate_current_user_cache(user.id)
     current_user = build_current_user(db, user)
     token = create_access_token(
         subject=user.id,
@@ -380,6 +381,7 @@ def _cache_current_user(user_id: int, cu: "CurrentUser") -> None:
             "two_factor_enabled": cu.two_factor_enabled,
             "two_factor_channel": cu.two_factor_channel,
             "two_factor_destination": cu.two_factor_destination,
+            "auth_version": cu.auth_version,
         }
         redis_client.set(
             _current_user_key(user_id),
@@ -398,6 +400,8 @@ def _load_current_user_from_cache(user_id: int) -> "CurrentUser | None":
         if raw is None:
             return None
         data = json.loads(raw)
+        if "auth_version" not in data:
+            return None
         return CurrentUser(
             id=data["id"], name=data["name"], email=data["email"],
             role=data["role"], is_active=data["is_active"],
@@ -409,6 +413,7 @@ def _load_current_user_from_cache(user_id: int) -> "CurrentUser | None":
             two_factor_enabled=data.get("two_factor_enabled", False),
             two_factor_channel=data.get("two_factor_channel"),
             two_factor_destination=data.get("two_factor_destination"),
+            auth_version=int(data["auth_version"]),
         )
     except Exception:  # noqa: BLE001 — cache miss is fine
         return None
@@ -470,18 +475,30 @@ def _authenticate_token(token: str, db: Session) -> CurrentUser:
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
-    # PERF-05 FIX: Try to load CurrentUser from Redis cache.
+    try:
+        parsed_av = int(token_av) if token_av is not None else None
+    except (TypeError, ValueError):
+        parsed_av = None
+    if parsed_av is None:
+        raise credentials_exception
+
+    # PERF-05 FIX: Try to load CurrentUser from Redis cache, verifying role and auth_version.
     cached = _load_current_user_from_cache(user_id)
-    if cached is not None and cached.is_active and (token_role is None or cached.role == token_role):
+    if cached is not None:
         if cached.role == "student":
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Student portal accounts are no longer supported.",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        return cached
+        if not token_role or cached.role != token_role:
+            raise credentials_exception
+        if parsed_av < cached.auth_version:
+            raise credentials_exception
+        if cached.is_active and parsed_av == cached.auth_version:
+            return cached
 
-    # Cache miss: query DB and populate cache for next request.
+    # Cache miss or newer auth_version: query DB and populate cache for next request.
     user = db.query(User).filter_by(id=user_id, is_active=True).first()
     if user is None or user.role == "student":
         raise HTTPException(
@@ -489,12 +506,10 @@ def _authenticate_token(token: str, db: Session) -> CurrentUser:
             detail="Student portal accounts are no longer supported." if user and user.role == "student" else "Could not validate credentials",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if not token_role or token_role != user.role:
+        raise credentials_exception
     current_av = int(getattr(user, "auth_version", 1) or 1)
-    try:
-        parsed_av = int(token_av) if token_av is not None else None
-    except (TypeError, ValueError):
-        parsed_av = None
-    if parsed_av is None or parsed_av != current_av:
+    if parsed_av != current_av:
         raise credentials_exception
     cu = build_current_user(db, user)
     _cache_current_user(user_id, cu)
