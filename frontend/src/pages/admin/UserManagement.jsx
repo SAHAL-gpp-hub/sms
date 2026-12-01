@@ -35,14 +35,21 @@ function RoleBadge({ role }) {
 const PAGE_SIZE_DEFAULT = 20
 
 function usePagination(items, pageSize = PAGE_SIZE_DEFAULT) {
-  const [page, setPage] = useState(1)
-
-  // Reset to page 1 whenever the source list changes (filter/search applied)
   const itemsKey = items.length
-  useEffect(() => { setPage(1) }, [itemsKey])
+  const [pagination, setPagination] = useState({ page: 1, itemsKey })
 
   const totalPages = Math.max(1, Math.ceil(items.length / pageSize))
-  const safePage = Math.min(page, totalPages)
+  const activePage = pagination.itemsKey === itemsKey ? pagination.page : 1
+  const safePage = Math.min(activePage, totalPages)
+
+  const setPage = useCallback((updater) => {
+    setPagination((prev) => {
+      const current = prev.itemsKey === itemsKey ? prev.page : 1
+      const next = typeof updater === 'function' ? updater(current) : updater
+      return { page: next, itemsKey }
+    })
+  }, [itemsKey])
+
   const pageItems = useMemo(
     () => items.slice((safePage - 1) * pageSize, safePage * pageSize),
     [items, safePage, pageSize]

@@ -108,7 +108,10 @@ export default function HomeworkList() {
     },
   })
 
-  const rawItems = homeworkQuery.data?.items || []
+  const rawItems = useMemo(
+    () => homeworkQuery.data?.items || [],
+    [homeworkQuery.data?.items]
+  )
 
   // Client-side search filtering by title or subject name
   const items = useMemo(() => {

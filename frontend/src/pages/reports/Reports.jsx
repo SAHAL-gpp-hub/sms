@@ -1,5 +1,5 @@
 // Reports.jsx — Refined professional UI
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import toast from 'react-hot-toast'
 import { extractError, marksAPI, openSignedPdf, openSignedPdfWithPoll, reportCardsAPI, setupAPI } from '../../services/api'
 import { getAuthUser } from '../../services/auth'
@@ -201,7 +201,11 @@ export default function Reports() {
   const authUser = getAuthUser()
   const isAdmin = authUser?.role === 'admin'
   const isTeacher = authUser?.role === 'teacher'
-  const classTeacherClassIds = authUser?.classTeacherClassIds || []
+  const classTeacherIdsKey = (authUser?.classTeacherClassIds || []).join(',')
+  const classTeacherClassIds = useMemo(
+    () => (classTeacherIdsKey ? classTeacherIdsKey.split(',').map(Number) : []),
+    [classTeacherIdsKey]
+  )
   const { selectedYearId, selectedYear, years } = useAcademicYear()
   const [classes, setClasses] = useState([])
   const [resultExams, setResultExams] = useState([])
@@ -252,7 +256,7 @@ export default function Reports() {
         }
       }
     })
-  }, [selectedYearId])
+  }, [selectedYearId, isTeacher, classTeacherClassIds])
 
   useEffect(() => {
     if (resultClass) {

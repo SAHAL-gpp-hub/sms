@@ -5,7 +5,7 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip,
   ReferenceLine, ReferenceArea, ResponsiveContainer,
 } from 'recharts'
-import { adminAPI, attendanceAPI, formatINR, marksAPI, setupAPI, analyticsAPI } from '../services/api'
+import { adminAPI, attendanceAPI, formatINR, setupAPI, analyticsAPI } from '../services/api'
 import { getAuthUser } from '../services/auth'
 import { EmptyState, MetricCard, SectionPanel, Skeleton } from '../components/UI'
 import { useAcademicYear } from '../contexts/academicYearContext'
@@ -27,7 +27,7 @@ function getAcademicOrderIndex(className) {
   return idx !== -1 ? idx : 999;
 }
 
-export function sortClasses(classes, getName = (c) => c) {
+function sortClasses(classes, getName = (c) => c) {
   return [...classes].sort((a, b) => {
     const idxA = getAcademicOrderIndex(getName(a));
     const idxB = getAcademicOrderIndex(getName(b));
@@ -269,7 +269,7 @@ function weeklyAttendanceColor(pct) {
   return '#ef4444'
 }
 
-function WeeklyAttendanceTooltip({ active, payload, label }) {
+function WeeklyAttendanceTooltip({ active, payload }) {
   if (!active || !payload || !payload.length) return null
   const point = payload[0].payload
   return (
@@ -478,34 +478,7 @@ function TeacherDashboard({ today }) {
   const classTeacherClassIds = authUser?.classTeacherClassIds || []
   const assignedClassId = classTeacherClassIds[0]
 
-  const fallbackActions = [
-    { label: 'Mark attendance', to: '/attendance', icon: ICONS.clock },
-    { label: 'Enter marks', to: '/marks', icon: ICONS.marks },
-    { label: 'View students', to: '/students', icon: ICONS.students },
-    { label: 'Create homework', to: '/homework/new', icon: ICONS.report },
-  ]
-
-  if (!assignedClassId) {
-    return (
-      <div style={{ padding: '2rem', maxWidth: '900px', margin: '0 auto' }}>
-        <EmptyState
-          icon={ICONS.alert}
-          title="No class assigned"
-          description="You are not currently assigned as a class teacher for any class. The dashboard is scoped to your primary class assignment."
-        />
-        <div style={{ display: 'grid', gap: '1rem', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', marginTop: '2rem' }}>
-          {fallbackActions.map(action => (
-            <Link key={action.label} to={action.to} className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '12px' }}>
-              {action.icon}
-              {action.label}
-            </Link>
-          ))}
-        </div>
-      </div>
-    )
-  }
-
-  // 1. Fetch class info
+  // 1. Fetch class info (unconditional hook order; guarded by enabled)
   const classQuery = useQuery({
     queryKey: ['class-info', selectedYearId, assignedClassId],
     enabled: Boolean(selectedYearId) && Boolean(assignedClassId),
@@ -515,9 +488,6 @@ function TeacherDashboard({ today }) {
     },
     staleTime: 60_000,
   })
-
-  const className = classQuery.data?.name
-  const classLabel = classQuery.isLoading ? '\u2026' : (className ? `Class ${className}` : 'Your Class')
 
   // 2. Fetch today's attendance — derives total, present, absent, pct
   const attendanceQuery = useQuery({
@@ -545,6 +515,36 @@ function TeacherDashboard({ today }) {
     },
     staleTime: 60_000,
   })
+
+  const fallbackActions = [
+    { label: 'Mark attendance', to: '/attendance', icon: ICONS.clock },
+    { label: 'Enter marks', to: '/marks', icon: ICONS.marks },
+    { label: 'View students', to: '/students', icon: ICONS.students },
+    { label: 'Create homework', to: '/homework/new', icon: ICONS.report },
+  ]
+
+  if (!assignedClassId) {
+    return (
+      <div style={{ padding: '2rem', maxWidth: '900px', margin: '0 auto' }}>
+        <EmptyState
+          icon={ICONS.alert}
+          title="No class assigned"
+          description="You are not currently assigned as a class teacher for any class. The dashboard is scoped to your primary class assignment."
+        />
+        <div style={{ display: 'grid', gap: '1rem', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', marginTop: '2rem' }}>
+          {fallbackActions.map(action => (
+            <Link key={action.label} to={action.to} className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '12px' }}>
+              {action.icon}
+              {action.label}
+            </Link>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  const className = classQuery.data?.name
+  const classLabel = classQuery.isLoading ? '\u2026' : (className ? `Class ${className}` : 'Your Class')
 
   const attData  = attendanceQuery.data
   const attPct   = attData?.pct ?? 0
@@ -741,8 +741,7 @@ function TeacherDashboard({ today }) {
 export default function Dashboard() {
   const authUser = getAuthUser()
   const isTeacher = authUser?.role === 'teacher'
-  const { selectedYearId, selectedYear } = useAcademicYear()
-  const [selectedExamName, setSelectedExamName] = useState(null)
+  const { selectedYearId } = useAcademicYear()
   const [classAttendancePeriod, setClassAttendancePeriod] = useState('today')
 
   // 1. Fetch main dashboard stats
@@ -769,71 +768,7 @@ export default function Dashboard() {
   })
   const teacherCount = teachersQuery.data ?? 1
 
-  // 3. Fetch deduplicated exam names (one per exam type, not per class)
-  const examNamesQuery = useQuery({
-    queryKey: ['dashboard-exam-names', selectedYearId],
-    enabled: !isTeacher && Boolean(selectedYearId),
-    queryFn: async () => {
-      const r = await marksAPI.getExamNames({ academic_year_id: selectedYearId })
-      return r.data || []
-    },
-    staleTime: 60_000,
-  })
-  const examNames = examNamesQuery.data || []
-  const activeExamName = selectedExamName || examNames[0] || null
-
-  // 4. Fetch class performance for the selected exam name (all classes, one request)
-  const classPerfQuery = useQuery({
-    queryKey: ['dashboard-class-perf', selectedYearId, activeExamName],
-    enabled: !isTeacher && Boolean(selectedYearId) && Boolean(activeExamName),
-    queryFn: async () => {
-      const r = await analyticsAPI.classPerformance({
-        academic_year_id: selectedYearId,
-        exam_name: activeExamName,
-      })
-      return r.data
-    },
-    staleTime: 60_000,
-  })
-
-  // Build display list from real API data — no hardcoded fallbacks
-  const combinedPerformance = useMemo(() => {
-    const classes = classPerfQuery.data?.classes
-    if (!classes || classes.length === 0) return []
-
-    return classes.map((item, idx) => {
-      let displayName = item.class_name
-      if (/^\d+$/.test(displayName)) {
-        displayName = `Class ${displayName}`
-      } else if (/^(nursery|lkg|ukg)$/i.test(displayName)) {
-        displayName = displayName.charAt(0).toUpperCase() + displayName.slice(1).toLowerCase()
-        if (displayName.toLowerCase() === 'nursery') displayName = 'Nursery'
-      }
-      return {
-        name: displayName,
-        value: item.avg_percentage,
-        color: ['#3b82f6', '#60a5fa', '#10b981', '#f59e0b', '#8b5cf6'][idx % 5],
-      }
-    })
-  }, [classPerfQuery.data])
-
-  // Real school average from API — show '—' while loading or no data
-  const realAvgMarks = useMemo(() => {
-    if (classPerfQuery.isLoading) return '…'
-    if (classPerfQuery.data?.school_average != null) {
-      return `${classPerfQuery.data.school_average}%`
-    }
-    return '—'
-  }, [classPerfQuery.data, classPerfQuery.isLoading])
-
-  // Top performer class from API
-  const topPerformerClass = useMemo(() => {
-    const top = classPerfQuery.data?.top_class
-    return { name: top ?? '—', value: null }
-  }, [classPerfQuery.data])
-
-
-  // 5. Fetch action queue / notification counts
+  // 3. Fetch action queue / notification counts
   const actionQueueQuery = useQuery({
     queryKey: ['admin-action-queue', selectedYearId],
     enabled: !isTeacher && Boolean(selectedYearId),

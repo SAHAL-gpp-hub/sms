@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { clearToken } from '../services/auth'
 
 export const SESSION_EXPIRED_EVENT = 'sms:session-expired'
@@ -7,6 +7,12 @@ export default function SessionExpiredModal() {
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('Your session expired. Log in again to continue.')
   const dialogRef = useRef(null)
+
+  const returnToLogin = useCallback(() => {
+    const next = window.location.pathname + window.location.search
+    clearToken()
+    window.location.href = `/login?next=${encodeURIComponent(next)}`
+  }, [])
 
   useEffect(() => {
     const onExpired = (event) => {
@@ -49,13 +55,7 @@ export default function SessionExpiredModal() {
       document.body.style.overflow = ''
       previous?.focus?.()
     }
-  }, [open])
-
-  const returnToLogin = () => {
-    const next = window.location.pathname + window.location.search
-    clearToken()
-    window.location.href = `/login?next=${encodeURIComponent(next)}`
-  }
+  }, [open, returnToLogin])
 
   if (!open) return null
 

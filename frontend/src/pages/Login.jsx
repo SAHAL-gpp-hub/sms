@@ -575,15 +575,19 @@ export default function Login() {
                 <>
                   <span className="lr-tabs-label">Sign in as</span>
                   <div className="lr-tabs">
-                    {ROLES.map(({ role, label, Icon, color, bg, border }) => (
-                      <button key={role} type="button"
-                        className={`lr-tab${selectedRole===role?' lr-tab--active':''}`}
-                        style={{'--tab-color':color,'--tab-bg':bg,'--tab-border':border}}
-                        onClick={() => setSelectedRole(role)}>
-                        <span style={{color:selectedRole===role?color:'#9ca3af',display:'flex',alignItems:'center'}}><Icon /></span>
-                        <span>{label}</span>
-                      </button>
-                    ))}
+                    {ROLES.map((item) => {
+                      const { role, label, color, bg, border } = item
+                      const RoleIcon = item.Icon
+                      return (
+                        <button key={role} type="button"
+                          className={`lr-tab${selectedRole===role?' lr-tab--active':''}`}
+                          style={{'--tab-color':color,'--tab-bg':bg,'--tab-border':border}}
+                          onClick={() => setSelectedRole(role)}>
+                          <span style={{color:selectedRole===role?color:'#9ca3af',display:'flex',alignItems:'center'}}><RoleIcon /></span>
+                          <span>{label}</span>
+                        </button>
+                      )
+                    })}
                   </div>
                   <div className="lr-fields">
                     <div className="lr-field">

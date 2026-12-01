@@ -49,26 +49,15 @@ function LedgerItem({ item }) {
 
 
 function PaymentModal({ target, ledger, onClose, onSuccess }) {
-  const [form, setForm] = useState({
-    amount_paid: '',
+  const [form, setForm] = useState(() => ({
+    amount_paid: target?.amount ? target.amount.toFixed(2) : '',
     mode: 'Cash',
     payment_date: new Date().toISOString().split('T')[0],
     collected_by: '',
     notes: '',
-  })
+  }))
 
   const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    if (target) {
-      setForm(f => ({
-        ...f,
-        amount_paid: target.amount ? target.amount.toFixed(2) : '',
-        notes: '',
-      }))
-      setSaving(false)
-    }
-  }, [target])
 
   if (!target || !ledger) return null
 
@@ -422,7 +411,15 @@ export default function StudentFees() {
         )
       })()}
 
-      <PaymentModal target={payTarget} ledger={ledger} onClose={() => setPayTarget(null)} onSuccess={(payment) => { setReceipt(payment); fetchData() }} />
+      {payTarget && ledger && (
+        <PaymentModal
+          key={`${payTarget.student_id}-${payTarget.months_to_cover || 'custom'}-${payTarget.amount}`}
+          target={payTarget}
+          ledger={ledger}
+          onClose={() => setPayTarget(null)}
+          onSuccess={(payment) => { setReceipt(payment); fetchData() }}
+        />
+      )}
       {receipt && <ReceiptModal payment={receipt} onClose={() => setReceipt(null)} />}
     </div>
   )

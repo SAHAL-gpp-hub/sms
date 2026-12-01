@@ -11,8 +11,7 @@ import { useState, useEffect } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { getAuthUser, clearToken } from '../services/auth'
 import { portalAPI } from '../services/api'
-import { PortalContext, usePortalContext } from './portalContext'
-export { PortalContext, usePortalContext }
+import { PortalContext } from './portalContext'
 import { SCHOOL_NAME } from '../config'
 
 // ── Nav items ──────────────────────────────────────────────────────────────────
