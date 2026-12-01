@@ -27,9 +27,11 @@ sms_tests/venv/
 sms_tests/reports/
 backups/runtime/
 
-# Logs and temporary databases
+# Logs, private keys/certs, and temporary databases
 compose.log
 *.db
+*.pem
+certs/
 
 # AI / tooling files
 .cursorrules
