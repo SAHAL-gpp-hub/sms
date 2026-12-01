@@ -23,6 +23,7 @@ FIXES APPLIED:
 from datetime import date
 from decimal import Decimal
 import logging
+import threading
 from typing import Optional
 
 from sqlalchemy import func, text, extract, or_, select
@@ -365,35 +366,86 @@ def get_student_ledger(db: Session, student_id: int) -> Optional[StudentLedger]:
 # Payments
 # ──────────────────────────────────────────────────────────────
 
+class PaymentConflictError(ValueError):
+    """Raised when concurrent or duplicate payments leave insufficient unpaid balance."""
+
+
+_payment_locks_guard = threading.Lock()
+_payment_locks: dict[int, threading.Lock] = {}
+_receipt_gen_lock = threading.Lock()
+
+
+def _get_student_payment_lock(student_id: int) -> threading.Lock:
+    with _payment_locks_guard:
+        lock = _payment_locks.get(student_id)
+        if lock is None:
+            lock = threading.Lock()
+            _payment_locks[student_id] = lock
+        return lock
+
+
 def generate_receipt_number(db: Session) -> str:
     """
-    STEP 2.2 FIX: Acquires a PostgreSQL advisory transaction lock before
-    reading MAX(id) so concurrent payment submissions are fully serialised.
-
-    Without this lock two concurrent requests can both read MAX(id)=100,
-    both generate RCPT-YEAR-00101, and the second INSERT fails with a
-    UniqueViolation on the receipt_number column.
-
-    pg_advisory_xact_lock(RECEIPT_NUMBER_LOCK_KEY) holds the lock for the
-    current transaction; it is released automatically on COMMIT or ROLLBACK.
+    Generate a unique receipt number safely across concurrent workers.
+    Uses PostgreSQL sequences / advisory locks in Postgres and an in-process
+    lock around MAX(id) + 1 on SQLite to avoid subtransaction churn.
     """
     year = date.today().year
-    try:
-        with db.begin_nested():
-            num = db.execute(text("SELECT nextval('receipt_number_seq')")).scalar()
-    except Exception:
-        logger.warning("receipt_number_seq not available, falling back to advisory lock + MAX(id)")
-        try:
-            db.execute(text(f"SELECT pg_advisory_xact_lock({RECEIPT_NUMBER_LOCK_KEY})"))
-        except Exception:
-            pass
-        num = (db.query(func.max(FeePayment.id)).scalar() or 0) + 1
-    receipt = f"RCPT-{year}-{int(num):05d}"
+    dialect_name = db.bind.dialect.name if db.bind is not None else ""
+    with _receipt_gen_lock:
+        if dialect_name == "postgresql":
+            try:
+                with db.begin_nested():
+                    num = db.execute(text("SELECT nextval('receipt_number_seq')")).scalar()
+            except Exception:
+                logger.warning("receipt_number_seq not available, falling back to advisory lock + MAX(id)")
+                try:
+                    db.execute(text(f"SELECT pg_advisory_xact_lock({RECEIPT_NUMBER_LOCK_KEY})"))
+                except Exception:
+                    pass
+                num = (db.query(func.max(FeePayment.id)).scalar() or 0) + 1
+        else:
+            num = (db.query(func.max(FeePayment.id)).scalar() or 0) + 1
+        receipt = f"RCPT-{year}-{int(num):05d}"
     logger.info("Generated receipt number: %s", receipt)
     return receipt
 
 
 def allocate_payment(
+    db: Session,
+    student_id: int,
+    amount: Decimal,
+    payment_date: date,
+    mode: str,
+    collected_by: str | None = None,
+    notes: str | None = None,
+    online_order_id: int | None = None,
+    actor_user_id: int | None = None,
+    academic_year_id: int | None = None,
+    student_fee_id: int | None = None,
+    months_to_cover: int | None = None,
+) -> list[FeePayment]:
+    with _get_student_payment_lock(student_id):
+        if not (db.new or db.dirty or db.deleted):
+            db.rollback()
+            db.expire_all()
+        return _allocate_payment_locked(
+            db=db,
+            student_id=student_id,
+            amount=amount,
+            payment_date=payment_date,
+            mode=mode,
+            collected_by=collected_by,
+            notes=notes,
+            online_order_id=online_order_id,
+            actor_user_id=actor_user_id,
+            academic_year_id=academic_year_id,
+            student_fee_id=student_fee_id,
+            months_to_cover=months_to_cover,
+        )
+
+
+def _allocate_payment_locked(
     db: Session,
     student_id: int,
     amount: Decimal,
@@ -448,20 +500,28 @@ def allocate_payment(
     if student_fee_id:
         query = query.filter(StudentFee.id == student_fee_id)
 
-    student_fees = query.order_by(StudentFee.id).all()
+    ordered_query = query.order_by(StudentFee.id)
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        ordered_query = ordered_query.with_for_update()
+    student_fees = ordered_query.all()
 
     payable_items = []
     total_outstanding = Decimal("0.00")
+    total_paid_existing = Decimal("0.00")
     for sf in student_fees:
         paid_so_far = Decimal(str(
             db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0))
             .filter(FeePayment.student_fee_id == sf.id)
             .scalar()
         ))
+        total_paid_existing += paid_so_far
         outstanding = Decimal(str(sf.net_amount)) - paid_so_far
         if outstanding > 0:
             payable_items.append((sf, outstanding, paid_so_far))
             total_outstanding += outstanding
+
+    if student_fees and total_outstanding <= Decimal("0.00"):
+        raise PaymentConflictError("All matching fee items have already been paid in full.")
 
     # ── Validate months_to_cover amount ────────────────────────────────────
     # The "clears all" path is allowed when amount == total_outstanding
@@ -485,7 +545,10 @@ def allocate_payment(
                 )
 
     if amount > total_outstanding:
-        raise ValueError(f"Payment amount ₹{amount} exceeds total outstanding balance ₹{total_outstanding}")
+        msg = f"Payment amount ₹{amount} exceeds total outstanding balance ₹{total_outstanding}"
+        if total_paid_existing > Decimal("0.00"):
+            raise PaymentConflictError(msg)
+        raise ValueError(msg)
 
     remaining = amount
     payments = []
@@ -593,92 +656,100 @@ def record_payment(db: Session, data: PaymentCreate, actor_user_id: int | None =
         "record_payment start: student_id=%s amount=%s mode=%s months_to_cover=%s",
         data.student_id, data.amount_paid, data.mode, data.months_to_cover,
     )
-    student = db.query(Student).filter_by(id=data.student_id).first()
-    if not student:
-        raise LookupError("Student not found")
+    with _get_student_payment_lock(data.student_id):
+        if not (db.new or db.dirty or db.deleted):
+            db.rollback()
+            db.expire_all()
 
-    payments = allocate_payment(
-        db=db,
-        student_id=data.student_id,
-        amount=Decimal(str(data.amount_paid)),
-        payment_date=data.payment_date,
-        mode=data.mode,
-        collected_by=data.collected_by,
-        notes=data.notes,
-        actor_user_id=actor_user_id,
-        academic_year_id=data.academic_year_id,
-        months_to_cover=data.months_to_cover,
-    )
+        student_q = db.query(Student).filter_by(id=data.student_id)
+        if db.bind is not None and db.bind.dialect.name == "postgresql":
+            student_q = student_q.with_for_update()
+        student = student_q.first()
+        if not student:
+            raise LookupError("Student not found")
 
-    if not payments:
-        raise ValueError("No outstanding fees found or payment could not be allocated")
-
-    enrollment = (
-        db.query(Enrollment)
-        .filter_by(student_id=data.student_id)
-        .order_by(Enrollment.id.desc())
-        .first()
-    )
-    cls = db.query(Class).filter_by(id=enrollment.class_id).first() if enrollment else None
-
-    total_balance_after = Decimal("0.00")
-    all_fees = (
-        db.query(StudentFee)
-        .outerjoin(Enrollment, Enrollment.id == StudentFee.enrollment_id)
-        .filter(
-            or_(StudentFee.student_id == data.student_id, Enrollment.student_id == data.student_id),
-            ~StudentFee.id.in_(_carried_forward_source_ids_subquery()),
+        payments = _allocate_payment_locked(
+            db=db,
+            student_id=data.student_id,
+            amount=Decimal(str(data.amount_paid)),
+            payment_date=data.payment_date,
+            mode=data.mode,
+            collected_by=data.collected_by,
+            notes=data.notes,
+            actor_user_id=actor_user_id,
+            academic_year_id=data.academic_year_id,
+            months_to_cover=data.months_to_cover,
         )
-        .all()
-    )
-    for sf in all_fees:
-        paid = Decimal(str(
-            db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0))
-            .filter(FeePayment.student_fee_id == sf.id)
-            .scalar()
-        ))
-        total_balance_after += (Decimal(str(sf.net_amount)) - paid)
 
-    allocations = []
-    for p in payments:
-        sf = db.query(StudentFee).filter_by(id=p.student_fee_id).first()
-        fh_name = sf.fee_structure.fee_head.name if sf.fee_structure and sf.fee_structure.fee_head else "Unknown"
-        
-        paid_for_sf = Decimal(str(
-            db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0))
-            .filter(FeePayment.student_fee_id == sf.id)
-            .scalar()
-        ))
-        bal_sf = Decimal(str(sf.net_amount)) - paid_for_sf
+        if not payments:
+            raise ValueError("No outstanding fees found or payment could not be allocated")
 
-        allocations.append({
-            "fee_head_name": fh_name,
-            "amount_applied": Decimal(str(p.amount_paid)),
-            "balance_after": bal_sf,
-        })
+        enrollment = (
+            db.query(Enrollment)
+            .filter_by(student_id=data.student_id)
+            .order_by(Enrollment.id.desc())
+            .first()
+        )
+        cls = db.query(Class).filter_by(id=enrollment.class_id).first() if enrollment else None
 
-    logger.info(
-        "record_payment success: student_id=%s receipt=%s payment_ids=%s total=%s balance_after=%s",
-        data.student_id,
-        payments[0].receipt_number,
-        [p.id for p in payments],
-        data.amount_paid,
-        total_balance_after,
-    )
-    return {
-        "id": payments[0].id,
-        "payment_ids": [p.id for p in payments],
-        "receipt_numbers": list(dict.fromkeys(p.receipt_number for p in payments)),
-        "total_amount": data.amount_paid,
-        "payment_date": data.payment_date,
-        "mode": data.mode,
-        "collected_by": data.collected_by,
-        "student_name": student.name_en,
-        "student_gr_no": student.gr_number,
-        "class_name": f"Class {cls.name} — {cls.division}" if cls else None,
-        "allocations": allocations,
-        "total_balance_after": total_balance_after,
-    }
+        total_balance_after = Decimal("0.00")
+        all_fees = (
+            db.query(StudentFee)
+            .outerjoin(Enrollment, Enrollment.id == StudentFee.enrollment_id)
+            .filter(
+                or_(StudentFee.student_id == data.student_id, Enrollment.student_id == data.student_id),
+                ~StudentFee.id.in_(_carried_forward_source_ids_subquery()),
+            )
+            .all()
+        )
+        for sf in all_fees:
+            paid = Decimal(str(
+                db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0))
+                .filter(FeePayment.student_fee_id == sf.id)
+                .scalar()
+            ))
+            total_balance_after += (Decimal(str(sf.net_amount)) - paid)
+
+        allocations = []
+        for p in payments:
+            sf = db.query(StudentFee).filter_by(id=p.student_fee_id).first()
+            fh_name = sf.fee_structure.fee_head.name if sf.fee_structure and sf.fee_structure.fee_head else "Unknown"
+
+            paid_for_sf = Decimal(str(
+                db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0))
+                .filter(FeePayment.student_fee_id == sf.id)
+                .scalar()
+            ))
+            bal_sf = Decimal(str(sf.net_amount)) - paid_for_sf
+
+            allocations.append({
+                "fee_head_name": fh_name,
+                "amount_applied": Decimal(str(p.amount_paid)),
+                "balance_after": bal_sf,
+            })
+
+        logger.info(
+            "record_payment success: student_id=%s receipt=%s payment_ids=%s total=%s balance_after=%s",
+            data.student_id,
+            payments[0].receipt_number,
+            [p.id for p in payments],
+            data.amount_paid,
+            total_balance_after,
+        )
+        return {
+            "id": payments[0].id,
+            "payment_ids": [p.id for p in payments],
+            "receipt_numbers": list(dict.fromkeys(p.receipt_number for p in payments)),
+            "total_amount": data.amount_paid,
+            "payment_date": data.payment_date,
+            "mode": data.mode,
+            "collected_by": data.collected_by,
+            "student_name": student.name_en,
+            "student_gr_no": student.gr_number,
+            "class_name": f"Class {cls.name} — {cls.division}" if cls else None,
+            "allocations": allocations,
+            "total_balance_after": total_balance_after,
+        }
 
 
 def get_payments_by_student(db: Session, student_id: int):

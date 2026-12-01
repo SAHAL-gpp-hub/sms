@@ -12,9 +12,11 @@ consistency and to respect the service-layer boundary.
 """
 
 import logging
+import threading
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 from typing import Optional
 from decimal import Decimal
@@ -36,6 +38,18 @@ from app.pdf import pdf_cache
 from app.services import fee_service
 
 router = APIRouter(prefix="/api/v1/fees", tags=["Fees"])
+
+_defaulters_locks_guard = threading.Lock()
+_defaulters_locks: dict[str, threading.Lock] = {}
+
+
+def _get_defaulters_lock(cache_key: str) -> threading.Lock:
+    with _defaulters_locks_guard:
+        lock = _defaulters_locks.get(cache_key)
+        if lock is None:
+            lock = threading.Lock()
+            _defaulters_locks[cache_key] = lock
+        return lock
 
 def _invalidate_fee_caches() -> None:
     response_cache.invalidate_prefix("defaulters:")
@@ -313,6 +327,22 @@ def record_payment(
         out = fee_service.record_payment(db, data, actor_user_id=current_user.id)
         _invalidate_fee_caches()
         return out
+    except fee_service.PaymentConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (IntegrityError, OperationalError) as exc:
+        logger.warning(
+            "fee_payment_conflict",
+            extra={
+                "student_id": data.student_id,
+                "amount": str(data.amount_paid),
+                "user_id": current_user.id,
+            },
+        )
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Concurrent payment conflict detected. Please refresh and try again.",
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except LookupError as exc:
@@ -369,9 +399,13 @@ def get_defaulters(
     cached = response_cache.get(cache_key)
     if cached is not None:
         return cached
-    data = fee_service.get_defaulters(db, class_id, academic_year_id)
-    response_cache.set(cache_key, data, settings.RESPONSE_CACHE_TTL_SECONDS)
-    return data
+    with _get_defaulters_lock(cache_key):
+        cached = response_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        data = fee_service.get_defaulters(db, class_id, academic_year_id)
+        response_cache.set(cache_key, data, settings.RESPONSE_CACHE_TTL_SECONDS)
+        return data
 
 
 @router.get("/collection-summary")
