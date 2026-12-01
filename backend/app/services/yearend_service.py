@@ -301,14 +301,14 @@ def validate_pre_promotion(
             academic_year_id=new_academic_year_id,
             division=current_class.division,
         ).all()
-        if normalize_class_name(c.name) in {current_class_name, next_name}
+        if next_name and normalize_class_name(c.name) == next_name
     ]
     already_promoted = 0
     if target_class_ids:
         already_promoted = db.query(Enrollment).filter(
             Enrollment.academic_year_id == new_academic_year_id,
             Enrollment.class_id.in_(target_class_ids),
-            Enrollment.promotion_action.in_(["promoted", "retained"]),
+            Enrollment.promotion_action == "promoted",
         ).count()
     if already_promoted > 0:
         errors.append(
