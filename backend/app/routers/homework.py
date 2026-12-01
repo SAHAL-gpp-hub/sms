@@ -103,9 +103,10 @@ def get_homework_summary(
 def get_homework(
     homework_id: int,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(get_current_user),
+    current_user: CurrentUser = Depends(require_role("admin", "teacher", "parent")),
 ):
-    return homework_service.get_homework_by_id(db, homework_id)
+    homework = homework_service.get_homework_by_id(db, homework_id)
+    return _ensure_homework_access(db, current_user, homework)
 
 
 @router.put("/{homework_id}", response_model=HomeworkResponse)
@@ -214,12 +215,11 @@ async def upload_attachment(
 _HOMEWORK_DOWNLOAD_TOKEN_TTL = 60
 
 
-def _ensure_homework_attachment_access(
+def _ensure_homework_access(
     db: Session,
     current_user: CurrentUser,
-    attachment: HomeworkAttachment,
+    homework,
 ):
-    homework = homework_service.get_homework_by_id(db, attachment.homework_id)
     if current_user.role == "admin":
         return homework
     if current_user.role == "teacher":
@@ -252,8 +252,17 @@ def _ensure_homework_attachment_access(
                 return homework
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
-        detail="You do not have access to this homework attachment.",
+        detail="You do not have access to this homework.",
     )
+
+
+def _ensure_homework_attachment_access(
+    db: Session,
+    current_user: CurrentUser,
+    attachment: HomeworkAttachment,
+):
+    homework = homework_service.get_homework_by_id(db, attachment.homework_id)
+    return _ensure_homework_access(db, current_user, homework)
 
 
 @router.get("/attachments/{attachment_id}/token")
@@ -323,4 +332,11 @@ def get_homework_completions(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(require_role("admin", "teacher")),
 ):
-    return homework_service.get_completion_stats_for_homework(db, homework_id)
+    homework = homework_service.get_homework_by_id(db, homework_id)
+    _ensure_homework_access(db, current_user, homework)
+    return homework_service.get_completion_stats_for_homework(
+        db,
+        homework_id,
+        include_ip=(current_user.role == "admin"),
+        homework=homework,
+    )

@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.base_models import AcademicYear, Class, Enrollment, Student
-from app.routers.auth import CurrentUser, require_role
+from app.routers.auth import CurrentUser, ensure_class_access, ensure_student_access, require_role
 from app.services.enrollment_service import (
     get_enrollment,
     get_enrollment_for_student,
@@ -44,9 +44,21 @@ def list_enrollments_endpoint(
     status:           Optional[str] = Query(None),
     student_id:       Optional[int] = Query(None),
     db: Session = Depends(get_db),
-    _: CurrentUser = Depends(require_role("admin", "teacher")),
+    current_user: CurrentUser = Depends(require_role("admin", "teacher")),
 ):
-    enrollments = list_enrollments(db, academic_year_id, class_id, status, student_id)
+    teacher_class_ids: Optional[list[int]] = None
+    if current_user.role == "teacher":
+        if class_id is not None:
+            ensure_class_access(current_user, class_id)
+        teacher_class_ids = current_user.assigned_class_ids
+    enrollments = list_enrollments(
+        db,
+        academic_year_id,
+        class_id,
+        status,
+        student_id,
+        class_ids=teacher_class_ids,
+    )
     return [_serialize(db, e) for e in enrollments]
 
 
@@ -58,9 +70,11 @@ def get_student_enrollment_history(
 ):
     """
     Returns all enrollments for a student — their full academic history.
-    Students and parents can only see their own.
+    Teachers are restricted to students in their assigned classes; parents to linked students.
     """
-    if current_user.role == "parent":
+    if current_user.role == "teacher":
+        ensure_student_access(db, current_user, student_id)
+    elif current_user.role == "parent":
         if student_id not in current_user.linked_student_ids:
             raise HTTPException(status_code=403, detail="Access denied")
 
@@ -72,11 +86,13 @@ def get_student_enrollment_history(
 def get_single_enrollment(
     enrollment_id: int,
     db: Session = Depends(get_db),
-    _: CurrentUser = Depends(require_role("admin", "teacher")),
+    current_user: CurrentUser = Depends(require_role("admin", "teacher")),
 ):
     e = get_enrollment(db, enrollment_id)
     if not e:
         raise HTTPException(status_code=404, detail="Enrollment not found")
+    if current_user.role == "teacher":
+        ensure_class_access(current_user, e.class_id)
     return _serialize(db, e)
 
 
@@ -85,12 +101,14 @@ def get_roll_list(
     class_id:         int,
     academic_year_id: int = Query(...),
     db: Session = Depends(get_db),
-    _: CurrentUser = Depends(require_role("admin", "teacher")),
+    current_user: CurrentUser = Depends(require_role("admin", "teacher")),
 ):
     """
     Returns the ordered roll list for a class — used for attendance sheets,
     marks entry, and printing class lists.
     """
+    if current_user.role == "teacher":
+        ensure_class_access(current_user, class_id)
     return get_class_roll_list(db, class_id, academic_year_id)
 
 

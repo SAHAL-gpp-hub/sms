@@ -427,7 +427,6 @@ class HomeworkService:
                         "student_id": comp.student_id,
                         "completed_by_user_id": comp.completed_by_user_id,
                         "completed_at": comp.completed_at,
-                        "ip_address": comp.ip_address,
                     }
                     if comp
                     else None
@@ -486,9 +485,15 @@ class HomeworkService:
         return completion
 
     def get_completion_stats_for_homework(
-        self, db: Session, homework_id: int
+        self,
+        db: Session,
+        homework_id: int,
+        *,
+        include_ip: bool = False,
+        homework: Optional[Homework] = None,
     ) -> dict:
-        homework = self.get_homework_by_id(db, homework_id)
+        if homework is None:
+            homework = self.get_homework_by_id(db, homework_id)
 
         # Total enrolled students in class
         total_students = db.execute(
@@ -521,8 +526,9 @@ class HomeworkService:
         )
         completions = db.execute(completions_stmt).scalars().all()
 
-        items = [
-            {
+        items = []
+        for c in completions:
+            item = {
                 "id": c.id,
                 "homework_id": c.homework_id,
                 "student_id": c.student_id,
@@ -530,10 +536,10 @@ class HomeworkService:
                 "completed_by_user_id": c.completed_by_user_id,
                 "completed_by_name": c.completed_by_user.name if c.completed_by_user else None,
                 "completed_at": c.completed_at,
-                "ip_address": c.ip_address,
             }
-            for c in completions
-        ]
+            if include_ip:
+                item["ip_address"] = c.ip_address
+            items.append(item)
 
         return {
             "homework_id": homework_id,

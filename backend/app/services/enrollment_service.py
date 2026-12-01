@@ -62,6 +62,7 @@ def list_enrollments(
     class_id: Optional[int] = None,
     status: Optional[str] = None,
     student_id: Optional[int] = None,
+    class_ids: Optional[list[int]] = None,
 ) -> list[Enrollment]:
     q = db.query(Enrollment).options(
         joinedload(Enrollment.student),
@@ -72,6 +73,8 @@ def list_enrollments(
         q = q.filter(Enrollment.academic_year_id == academic_year_id)
     if class_id:
         q = q.filter(Enrollment.class_id == class_id)
+    if class_ids is not None:
+        q = q.filter(Enrollment.class_id.in_(class_ids or [-1]))
     if status:
         q = q.filter(Enrollment.status == status)
     if student_id:
