@@ -10,8 +10,8 @@ on:
         options: [staging, production]
       image_tag:
         description: "Docker image tag to deploy (for example: main-2026-05-10)"
-          required: true
-          type: string
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -29,9 +29,11 @@ jobs:
           tar -czf sms-release.tar.gz \
             docker-compose.yml \
             docker-compose.dev.yml \
+            docker-compose.prod.yml \
             nginx.conf \
             backend \
-            frontend
+            frontend \
+            ops
 
       - name: Copy release package to target
         uses: appleboy/scp-action@v0.1.7
