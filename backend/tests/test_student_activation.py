@@ -73,7 +73,6 @@ def setup_database():
             class_id=cls.id,
             father_name="Bob Smith",
             contact="9876543210",
-            student_email="alice@student.example",
             student_phone="9876543210",
             guardian_email="parent@example.com",
             guardian_phone="9876543211",
@@ -91,8 +90,23 @@ def setup_database():
             class_id=cls.id,
             father_name="Bob Smith",
             contact="9876543212",
-            student_email="ben@student.example",
             guardian_email="parent@example.com",
+            admission_date=date(2026, 6, 1),
+            academic_year_id=year.id,
+            status=StudentStatusEnum.Active,
+        ),
+        Student(
+            student_id="SMS-2026-004",
+            gr_number="GR004",
+            name_en="Diana Patel",
+            name_gu="ડાયના",
+            dob=date(2015, 3, 12),
+            gender=GenderEnum.F,
+            class_id=cls.id,
+            father_name="Kiran Patel",
+            contact="9876543230",
+            guardian_email="diana.parent@example.com",
+            guardian_phone="9876543231",
             admission_date=date(2026, 6, 1),
             academic_year_id=year.id,
             status=StudentStatusEnum.Active,
@@ -122,7 +136,7 @@ def client(monkeypatch):
         app.dependency_overrides[get_db] = previous_override
 
 
-def _latest_activation(db, account_type="student"):
+def _latest_activation(db, account_type="parent"):
     return (
         db.query(StudentActivationRequest)
         .filter_by(account_type=account_type)
@@ -134,11 +148,11 @@ def _latest_activation(db, account_type="student"):
 def test_start_activation_is_generic_and_hashes_otp(client):
     valid = client.post(
         "/api/v1/student-auth/start-activation",
-        json={"identifier": "SMS-2026-001", "email": "alice@student.example", "account_type": "student"},
+        json={"identifier": "SMS-2026-001", "email": "parent@example.com", "account_type": "parent"},
     )
     invalid = client.post(
         "/api/v1/student-auth/start-activation",
-        json={"identifier": "SMS-2026-001", "email": "wrong@student.example", "account_type": "student"},
+        json={"identifier": "SMS-2026-001", "email": "wrong@example.com", "account_type": "parent"},
     )
 
     assert valid.status_code == 200
@@ -146,12 +160,12 @@ def test_start_activation_is_generic_and_hashes_otp(client):
     assert valid.json()["message"] == invalid.json()["message"]
 
     db = TestingSessionLocal()
-    activation = _latest_activation(db, "student")
+    activation = _latest_activation(db, "parent")
     otp = db.query(OTPVerification).filter_by(activation_request_id=activation.id).first()
     outbox = db.query(NotificationOutbox).filter_by(provider="email").first()
-    assert activation.destination == "alice@student.example"
+    assert activation.destination == "parent@example.com"
     assert otp.otp_hash != "123456"
-    assert outbox.destination == "alice@student.example"
+    assert outbox.destination == "parent@example.com"
     assert db.query(StudentActivationRequest).count() == 1
     mismatch_audit = (
         db.query(AuditLog)
@@ -167,48 +181,50 @@ def test_start_activation_is_generic_and_hashes_otp(client):
 def test_start_activation_matches_identifier_and_email_case_insensitively(client):
     res = client.post(
         "/api/v1/student-auth/start-activation",
-        json={"identifier": " sms-2026-001 ", "email": " ALICE@STUDENT.EXAMPLE ", "account_type": "student"},
+        json={"identifier": " sms-2026-001 ", "email": " PARENT@EXAMPLE.COM ", "account_type": "parent"},
     )
 
     assert res.status_code == 200
     db = TestingSessionLocal()
-    activation = _latest_activation(db, "student")
+    activation = _latest_activation(db, "parent")
     outbox = db.query(NotificationOutbox).filter_by(provider="email").order_by(NotificationOutbox.id.desc()).first()
     assert activation is not None
-    assert activation.destination == "alice@student.example"
-    assert outbox.destination == "alice@student.example"
+    assert activation.destination == "parent@example.com"
+    assert outbox.destination == "parent@example.com"
     db.close()
 
 
 def test_activation_identifier_can_be_registered_phone(client):
     db = TestingSessionLocal()
     try:
-        student = student_activation_service._find_student(
+        by_student_phone = student_activation_service._find_student(
             db,
             "+91 98765 43210",
-            "alice@student.example",
-            "student",
+            "parent@example.com",
+            "parent",
         )
-        parent = student_activation_service._find_student(
+        by_guardian_phone = student_activation_service._find_student(
             db,
             "9876543211",
             "parent@example.com",
             "parent",
         )
 
-        assert student is not None
-        assert student.student_id == "SMS-2026-001"
-        assert parent is not None
-        assert parent.student_id == "SMS-2026-001"
+        assert by_student_phone is not None
+        assert by_student_phone.student_id == "SMS-2026-001"
+        assert by_guardian_phone is not None
+        assert by_guardian_phone.student_id == "SMS-2026-001"
     finally:
         db.close()
 
 
-def test_student_activation_completes_and_cannot_be_reused(client):
-    db = TestingSessionLocal()
-    activation = _latest_activation(db, "student")
-    activation_id = activation.activation_id
-    db.close()
+def test_parent_activation_completes_and_cannot_be_reused(client):
+    start = client.post(
+        "/api/v1/student-auth/start-activation",
+        json={"identifier": "GR004", "email": "diana.parent@example.com", "account_type": "parent"},
+    )
+    assert start.status_code == 200
+    activation_id = start.json()["activation_id"]
 
     verify = client.post(
         "/api/v1/student-auth/verify-otp",
@@ -219,23 +235,23 @@ def test_student_activation_completes_and_cannot_be_reused(client):
 
     complete = client.post(
         "/api/v1/student-auth/complete-registration",
-        json={"activation_token": token, "password": "studentpass1"},
+        json={"activation_token": token, "password": "parentpass9"},
     )
     assert complete.status_code == 200
-    assert complete.json()["role"] == "student"
-    assert complete.json()["linked_student_id"] is not None
+    assert complete.json()["role"] == "parent"
+    assert complete.json()["linked_student_ids"] == [3]
 
     reused = client.post(
         "/api/v1/student-auth/complete-registration",
-        json={"activation_token": token, "password": "studentpass1"},
+        json={"activation_token": token, "password": "parentpass9"},
     )
     assert reused.status_code == 400
 
     db = TestingSessionLocal()
-    student = db.query(Student).filter_by(student_id="SMS-2026-001").first()
-    user = db.query(User).filter_by(id=student.student_user_id).first()
-    assert user.email == "alice@student.example"
-    assert verify_password("studentpass1", user.password_hash)
+    student = db.query(Student).filter_by(student_id="SMS-2026-004").first()
+    user = db.query(User).filter_by(id=student.parent_user_id).first()
+    assert user.email == "diana.parent@example.com"
+    assert verify_password("parentpass9", user.password_hash)
     failed = (
         db.query(AuditLog)
         .filter_by(operation=AuditOperationEnum.student_activation_failed, result="failed")

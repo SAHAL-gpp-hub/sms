@@ -87,7 +87,6 @@ def setup_database():
         class_id=cls.id,
         father_name="Raj Patel",
         contact="9876543210",
-        student_email="nina@example.com",
         guardian_email="raj@example.com",
         admission_date=date(2026, 6, 1),
         academic_year_id=year.id,
@@ -142,7 +141,7 @@ def test_link_status_includes_activation_readiness(client):
     assert data["students_without_portal_account"] == 1
     assert data["students_without_parent_account"] == 1
     item = data["unlinked_students"][0]
-    assert item["has_student_email"] is True
+    assert item["has_parent_account"] is False
     assert item["has_guardian_email"] is True
 
 
@@ -166,13 +165,13 @@ def test_admin_can_preview_and_send_bulk_invites_by_target(client):
             "target": "selected_students",
             "mode": "preview",
             "student_ids": [1],
-            "account_types": ["student", "parent"],
+            "account_types": ["parent"],
         },
         headers=_auth(token),
     )
     assert preview.status_code == 200, preview.text
     assert preview.json()["total_students"] == 1
-    assert preview.json()["invitations_to_send_count"] == 2
+    assert preview.json()["invitations_to_send_count"] == 1
 
     send = client.post(
         "/api/v1/admin/portal/invite-bulk",
@@ -180,18 +179,17 @@ def test_admin_can_preview_and_send_bulk_invites_by_target(client):
             "target": "class",
             "mode": "send",
             "class_name": "7",
-            "account_types": ["student", "parent"],
+            "account_types": ["parent"],
         },
         headers=_auth(token),
     )
     assert send.status_code == 200, send.text
     data = send.json()
-    assert data["sent"] == 2
+    assert data["sent"] == 1
     assert data["failed"] == 0
 
     db = TestingSessionLocal()
     destinations = {row.destination for row in db.query(NotificationOutbox).all()}
-    assert "nina@example.com" in destinations
     assert "raj@example.com" in destinations
     db.close()
 
@@ -200,12 +198,12 @@ def test_admin_can_queue_activation_email(client):
     token = _token(client, "activation-admin@example.com", "admin1234")
     res = client.post(
         "/api/v1/admin/portal/resend-activation/1",
-        json={"account_type": "student"},
+        json={"account_type": "parent"},
         headers=_auth(token),
     )
     assert res.status_code == 200
     db = TestingSessionLocal()
-    outbox = db.query(NotificationOutbox).filter_by(destination="nina@example.com").first()
+    outbox = db.query(NotificationOutbox).filter_by(destination="raj@example.com").first()
     assert outbox is not None
     assert outbox.status == "pending"
     db.close()
@@ -215,7 +213,7 @@ def test_teacher_cannot_queue_activation_email(client):
     token = _token(client, "activation-teacher@example.com", "teacher1234")
     res = client.post(
         "/api/v1/admin/portal/resend-activation/1",
-        json={"account_type": "student"},
+        json={"account_type": "parent"},
         headers=_auth(token),
     )
     assert res.status_code == 403

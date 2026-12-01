@@ -235,7 +235,12 @@ def test_commit_import_defaults_blank_whatsapp_to_contact(client, auth_headers):
 def test_rollback_marks_imported_students_left(client, auth_headers):
     list_res = client.get('/api/v1/imports/students/batches', headers=auth_headers)
     assert list_res.status_code == 200
-    batch_id = list_res.json()['items'][0]['id']
+    items = list_res.json()['items']
+    batch_id = next(
+        item['id']
+        for item in items
+        if any(s.get('student_id') == 'NEW-2024-010' for s in (item.get('summary') or {}).get('created_students_preview', []))
+    )
 
     rollback_res = client.post(f'/api/v1/imports/students/batches/{batch_id}/rollback', headers=auth_headers)
     assert rollback_res.status_code == 200

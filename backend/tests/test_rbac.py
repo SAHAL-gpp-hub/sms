@@ -82,14 +82,13 @@ def setup_database():
     db.add_all([subject_a, subject_b, subject_other_class, exam_a])
     db.flush()
 
-    # Users
-    admin_user = User(name="Admin",        email="admin@test.com",    password_hash=get_password_hash("admin1234"),    role="admin",   is_active=True)
-    teacher_a  = User(name="Teacher A",    email="teachera@test.com", password_hash=get_password_hash("teacher1234"), role="teacher", is_active=True)
-    teacher_b  = User(name="Teacher B",    email="teacherb@test.com", password_hash=get_password_hash("teacher1234"), role="teacher", is_active=True)
-    student_u  = User(name="Student User", email="student@test.com",  password_hash=get_password_hash("student1234"), role="student", is_active=True)
-    parent_u   = User(name="Parent User",  email="parent@test.com",   password_hash=get_password_hash("parent1234"),  role="parent",  is_active=True)
-    inactive_u = User(name="Inactive",     email="inactive@test.com", password_hash=get_password_hash("inactive1234"), role="teacher", is_active=False)
-    db.add_all([admin_user, teacher_a, teacher_b, student_u, parent_u, inactive_u])
+    # Users (3-role model: admin, teacher, parent)
+    admin_user = User(name="Admin",       email="admin@test.com",    password_hash=get_password_hash("admin1234"),    role="admin",   is_active=True)
+    teacher_a  = User(name="Teacher A",   email="teachera@test.com", password_hash=get_password_hash("teacher1234"), role="teacher", is_active=True)
+    teacher_b  = User(name="Teacher B",   email="teacherb@test.com", password_hash=get_password_hash("teacher1234"), role="teacher", is_active=True)
+    parent_u   = User(name="Parent User", email="parent@test.com",   password_hash=get_password_hash("parent1234"),  role="parent",  is_active=True)
+    inactive_u = User(name="Inactive",    email="inactive@test.com", password_hash=get_password_hash("inactive1234"), role="teacher", is_active=False)
+    db.add_all([admin_user, teacher_a, teacher_b, parent_u, inactive_u])
     db.flush()
 
     # Teacher A is class teacher for class A and separately assigned one marks subject.
@@ -101,7 +100,7 @@ def setup_database():
         subject_id=subject_a.id,
     ))
 
-    # A student record linked to the student/parent users
+    # A student record linked to the parent user
     student = Student(
         student_id="SMS-2025-001",
         name_en="Test Student",
@@ -114,7 +113,6 @@ def setup_database():
         admission_date=date(2025, 6, 1), # ✅ was "2025-06-01"
         academic_year_id=year.id,
         status=StudentStatusEnum.Active,
-        student_user_id=student_u.id,
         parent_user_id=parent_u.id,
     )
     db.add(student)
@@ -237,13 +235,6 @@ class TestLogin:
         assert isinstance(data["class_teacher_class_ids"], list)
         assert isinstance(data["subject_assignments"], list)
 
-    def test_student_login_includes_linked_student_id(self, client):
-        res = login(client, "student@test.com", "student1234")
-        assert res.status_code == 200
-        data = res.json()
-        assert data["role"] == "student"
-        assert data["linked_student_id"] is not None
-
     def test_parent_login_includes_linked_student_ids(self, client):
         res = login(client, "parent@test.com", "parent1234")
         assert res.status_code == 200
@@ -322,11 +313,6 @@ class TestAdminEndpoints:
 
     def test_teacher_cannot_list_users(self, client):
         tok = token(client, "teachera@test.com", "teacher1234")
-        res = client.get("/api/v1/admin/users", headers=auth(tok))
-        assert res.status_code == 403
-
-    def test_student_cannot_list_users(self, client):
-        tok = token(client, "student@test.com", "student1234")
         res = client.get("/api/v1/admin/users", headers=auth(tok))
         assert res.status_code == 403
 
@@ -428,19 +414,19 @@ class TestAdminEndpoints:
         tok = token(client, "admin@test.com", "admin1234")
         users = client.get("/api/v1/admin/users", headers=auth(tok)).json()
         active_teacher = next(u for u in users if u["email"] == "teachera@test.com")
-        student_user = next(u for u in users if u["email"] == "student@test.com")
+        parent_user = next(u for u in users if u["email"] == "parent@test.com")
 
         active_res = client.post(f"/api/v1/admin/users/{active_teacher['id']}/resend-invite", headers=auth(tok))
         assert active_res.status_code == 409
 
-        non_teacher_res = client.post(f"/api/v1/admin/users/{student_user['id']}/resend-invite", headers=auth(tok))
+        non_teacher_res = client.post(f"/api/v1/admin/users/{parent_user['id']}/resend-invite", headers=auth(tok))
         assert non_teacher_res.status_code == 422
 
         missing_res = client.post("/api/v1/admin/users/999999/resend-invite", headers=auth(tok))
         assert missing_res.status_code == 404
 
         teacher_tok = token(client, "teachera@test.com", "teacher1234")
-        forbidden_res = client.post(f"/api/v1/admin/users/{student_user['id']}/resend-invite", headers=auth(teacher_tok))
+        forbidden_res = client.post(f"/api/v1/admin/users/{parent_user['id']}/resend-invite", headers=auth(teacher_tok))
         assert forbidden_res.status_code == 403
 
     def test_admin_can_bulk_resend_pending_teacher_invites(self, client):
@@ -500,16 +486,6 @@ class TestStudentScoping:
         tok = token(client, "teachera@test.com", "teacher1234")
         res = client.get("/api/v1/students/", headers=auth(tok))
         assert res.status_code == 200
-
-    def test_student_user_sees_only_own_record(self, client):
-        tok = token(client, "student@test.com", "student1234")
-        res = client.get("/api/v1/students/", headers=auth(tok))
-        assert res.status_code == 200
-        data = res.json()
-        # Should only contain the linked student
-        data = student_items(data)
-        assert len(data) == 1
-        assert data[0]["student_id"] == "SMS-2025-001"
 
     def test_parent_sees_only_linked_children(self, client):
         tok = token(client, "parent@test.com", "parent1234")
@@ -593,20 +569,20 @@ class TestFeeScoping:
         res = client.get(f"/api/v1/fees/ledger/{sid}", headers=auth(tok))
         assert res.status_code in (200, 404)  # 404 if no fees assigned yet — that's fine
 
-    def test_student_can_view_own_ledger(self, client):
+    def test_parent_can_view_linked_child_ledger(self, client):
         sid, _ = self._student_id(client)
-        tok = token(client, "student@test.com", "student1234")
+        tok = token(client, "parent@test.com", "parent1234")
         res = client.get(f"/api/v1/fees/ledger/{sid}", headers=auth(tok))
         assert res.status_code in (200, 404)
 
-    def test_student_cannot_view_fee_structure(self, client):
-        tok = token(client, "student@test.com", "student1234")
+    def test_parent_can_view_fee_structure(self, client):
+        tok = token(client, "parent@test.com", "parent1234")
         res = client.get("/api/v1/fees/structure", headers=auth(tok))
         # fee structure is public (no auth) — this should succeed
         assert res.status_code == 200
 
-    def test_student_cannot_create_fee_structure(self, client):
-        tok = token(client, "student@test.com", "student1234")
+    def test_parent_cannot_create_fee_structure(self, client):
+        tok = token(client, "parent@test.com", "parent1234")
         res = client.post("/api/v1/fees/structure", json={
             "class_id": 1, "fee_head_id": 1, "amount": 500,
             "academic_year_id": 1,
@@ -662,8 +638,8 @@ class TestYearEndScoping:
         }, headers=auth(tok))
         assert res.status_code == 403
 
-    def test_student_cannot_promote_class(self, client):
-        tok = token(client, "student@test.com", "student1234")
+    def test_parent_cannot_promote_class(self, client):
+        tok = token(client, "parent@test.com", "parent1234")
         res = client.post("/api/v1/yearend/promote/1?new_academic_year_id=1", headers=auth(tok))
         assert res.status_code == 403
 
@@ -760,11 +736,6 @@ class TestMarksScoping:
         cls_a = next((c for c in classes if c["name"] == "5"), None)
         cls_b = next((c for c in classes if c["name"] == "6"), None)
         return cls_a["id"], cls_b["id"]
-
-    def test_student_cannot_enter_marks(self, client):
-        tok = token(client, "student@test.com", "student1234")
-        res = client.post("/api/v1/marks/bulk", json=[], headers=auth(tok))
-        assert res.status_code == 403
 
     def test_parent_cannot_enter_marks(self, client):
         tok = token(client, "parent@test.com", "parent1234")
@@ -960,13 +931,8 @@ class TestReportRBAC:
 # ══════════════════════════════════════════════════════════════════════════════
 
 class TestPortalAttendanceSummary:
-    def test_student_and_parent_can_get_attendance_summary_without_500(self, client):
-        student_tok = token(client, "student@test.com", "student1234")
+    def test_parent_can_get_attendance_summary_without_500(self, client):
         parent_tok = token(client, "parent@test.com", "parent1234")
-
-        res_student = client.get("/api/v1/portal/me/attendance/summary", headers=auth(student_tok))
-        assert res_student.status_code == 200
-        assert isinstance(res_student.json(), list)
 
         res_parent = client.get("/api/v1/portal/me/attendance/summary", headers=auth(parent_tok))
         assert res_parent.status_code == 200

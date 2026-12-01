@@ -13,40 +13,58 @@ Automated Security Test Suite verifying:
 from datetime import date
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.main import app
 from app.core.security import create_access_token
 from app.models.base_models import (
-    AuditLog, AuditOperationEnum, Student, StudentStatusEnum, User,
+    AcademicYear, AuditLog, AuditOperationEnum, Class, Student, StudentStatusEnum, User,
 )
-from app.core.database import get_db
-
-client = TestClient(app)
 
 
-def test_legacy_student_jwt_token_rejected(db_session: Session):
-    """Test that a JWT issued with role == 'student' is rejected with HTTP 401."""
-    student_user = User(
+@pytest.fixture
+def client(db_session: Session):
+    """TestClient bound to the isolated db_session override."""
+    with TestClient(app) as c:
+        yield c
+
+
+def test_legacy_student_jwt_token_rejected(client: TestClient, db_session: Session):
+    """Test that student DB role creation is blocked and any JWT with role == 'student' is rejected with HTTP 401."""
+    bad_user = User(
         name="Legacy Student",
         email="legacystudent@example.com",
         password_hash="hashedpass",
         role="student",
         is_active=True,
     )
-    db_session.add(student_user)
+    db_session.add(bad_user)
+    with pytest.raises(IntegrityError):
+        db_session.commit()
+    db_session.rollback()
+
+    parent_user = User(
+        name="Parent User",
+        email="parent_legacy_check@example.com",
+        password_hash="hashedpass",
+        role="parent",
+        is_active=True,
+    )
+    db_session.add(parent_user)
     db_session.commit()
 
-    token = create_access_token(subject=student_user.id, role="student")
-    response = client.get(
-        "/api/v1/portal/me/profile",
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    assert response.status_code == 401
-    assert "Student portal accounts are no longer supported" in response.json()["detail"]
+    for subject_id in (parent_user.id, 999999):
+        token = create_access_token(subject=subject_id, role="student")
+        response = client.get(
+            "/api/v1/portal/me/profile",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 401
+        assert "Student portal accounts are no longer supported" in response.json()["detail"]
 
 
-def test_start_activation_legacy_student_account_type_returns_410():
+def test_start_activation_legacy_student_account_type_returns_410(client: TestClient):
     """Test that start-activation with account_type: 'student' returns HTTP 410 Gone."""
     response = client.post(
         "/api/v1/student-auth/start-activation",
@@ -61,7 +79,7 @@ def test_start_activation_legacy_student_account_type_returns_410():
     assert "Student portal accounts are no longer supported" in response.json()["detail"]
 
 
-def test_deprecation_header_present_on_legacy_activation_routes():
+def test_deprecation_header_present_on_legacy_activation_routes(client: TestClient):
     """Test that Deprecation headers are attached to responses on /student-auth endpoints."""
     response = client.post(
         "/api/v1/student-auth/start-activation",
@@ -77,6 +95,16 @@ def test_deprecation_header_present_on_legacy_activation_routes():
 
 def test_parent_auto_link_on_guardian_email_match(db_session: Session):
     """Test that creating a student with matching guardian_email auto-links to existing parent."""
+    year = AcademicYear(
+        label="2024-25",
+        start_date=date(2024, 6, 1),
+        end_date=date(2025, 3, 31),
+        is_current=True,
+    )
+    db_session.add(year)
+    db_session.flush()
+    cls = Class(name="5", division="A", academic_year_id=year.id)
+    db_session.add(cls)
     parent = User(
         name="John Parent",
         email="john.parent@example.com",
@@ -99,8 +127,8 @@ def test_parent_auto_link_on_guardian_email_match(db_session: Session):
         contact="9876543210",
         guardian_email="john.parent@example.com",
         admission_date=date(2024, 6, 1),
-        academic_year_id=1,
-        class_id=1,
+        academic_year_id=year.id,
+        class_id=cls.id,
     )
     student = create_student(db_session, student_data)
     assert student.parent_user_id == parent.id

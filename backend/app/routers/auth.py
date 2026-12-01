@@ -427,13 +427,21 @@ def _authenticate_token(token: str, db: Session) -> CurrentUser:
         headers={"WWW-Authenticate": "Bearer"},
     )
     try:
-        payload  = decode_access_token(token)
+        payload    = decode_access_token(token)
         if payload.get("purpose") not in (None, "access"):
             raise ValueError("Unsupported token purpose")
-        user_id  = int(payload.get("sub"))
-        jti      = payload.get("jti")
+        token_role = payload.get("role")
+        user_id    = int(payload.get("sub"))
+        jti        = payload.get("jti")
     except Exception:
         raise credentials_exception
+
+    if token_role == "student":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Student portal accounts are no longer supported.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
     # PERF-04 FIX: Check Redis blocklist first (in-memory fast path).
     # Only fall back to DB if Redis misses, to avoid a DB round-trip on every request.
@@ -460,7 +468,7 @@ def _authenticate_token(token: str, db: Session) -> CurrentUser:
 
     # PERF-05 FIX: Try to load CurrentUser from Redis cache.
     cached = _load_current_user_from_cache(user_id)
-    if cached is not None and cached.is_active:
+    if cached is not None and cached.is_active and (token_role is None or cached.role == token_role):
         if cached.role == "student":
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,

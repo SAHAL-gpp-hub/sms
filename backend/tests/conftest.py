@@ -66,3 +66,54 @@ def disable_rate_limit():
     # Disable slowapi limiter during tests
     if hasattr(app.state, "limiter"):
         app.state.limiter.enabled = False
+
+
+@pytest.fixture(autouse=True)
+def clear_in_memory_caches():
+    """Clear CurrentUser / response caches between tests so SQLite DB resets never read stale entries."""
+    from app.core.cache import response_cache
+    from app.core.redis_client import redis_client
+
+    redis_client.delete_by_prefix("")
+    response_cache.invalidate_prefix("")
+    yield
+    redis_client.delete_by_prefix("")
+    response_cache.invalidate_prefix("")
+
+
+@pytest.fixture
+def db_session(tmp_path):
+    """Provide an isolated per-test SQLite Session and wire app get_db to it."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from app.core.database import Base, get_db
+
+    db_file = tmp_path / "test_session.db"
+    engine = create_engine(
+        f"sqlite:///{db_file}",
+        connect_args={"check_same_thread": False},
+    )
+    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    def _override_get_db():
+        s = TestingSessionLocal()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    previous_override = app.dependency_overrides.get(get_db)
+    app.dependency_overrides[get_db] = _override_get_db
+    session = TestingSessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
+        if previous_override is None:
+            app.dependency_overrides.pop(get_db, None)
+        else:
+            app.dependency_overrides[get_db] = previous_override
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()

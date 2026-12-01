@@ -558,7 +558,13 @@ def preview_students_import(
 
 
 def list_student_import_batches(db: Session, limit: int = 10) -> dict[str, Any]:
-    items  = db.query(ImportBatch).filter_by(entity_type='student').order_by(ImportBatch.created_at.desc()).limit(limit).all()
+    items = (
+        db.query(ImportBatch)
+        .filter_by(entity_type='student')
+        .order_by(ImportBatch.created_at.desc(), ImportBatch.id.desc())
+        .limit(limit)
+        .all()
+    )
     totals = db.query(ImportBatch).filter_by(entity_type='student').all()
     return {
         'summary': {
