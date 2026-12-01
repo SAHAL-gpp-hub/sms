@@ -1402,6 +1402,9 @@ def issue_tc(db: Session, student_id: int, reason: str = "Parent's Request") -> 
     student.status = StudentStatusEnum.TC_Issued
     if reason:
         student.reason_for_leaving = reason
+    from app.services.enrollment_service import close_open_enrollments
+
+    close_open_enrollments(db, student_id, EnrollmentStatusEnum.transferred)
     db.commit()
     db.refresh(student)
     return student

@@ -187,9 +187,11 @@ def get_attendance_for_date(db: Session, class_id: int, query_date: date):
     academic_year_id = cls.academic_year_id if cls else None
     enrollments = (
         db.query(Enrollment)
+        .join(Student, Student.id == Enrollment.student_id)
         .filter(Enrollment.class_id == class_id)
         .filter(Enrollment.academic_year_id == academic_year_id if academic_year_id else True)
         .filter(Enrollment.status.in_(ACTIVE_ENROLLMENT_STATUSES))
+        .filter(Student.status == StudentStatusEnum.Active)
         .all()
     )
     student_map = {

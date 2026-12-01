@@ -438,6 +438,9 @@ def delete_student(db: Session, student_id: int, actor_user_id: int | None = Non
     old_snapshot = model_snapshot(student)
     parent_user_id = student.parent_user_id
     student.status = StudentStatusEnum.Left
+    from app.services.enrollment_service import close_open_enrollments
+
+    close_open_enrollments(db, student_id, EnrollmentStatusEnum.dropped)
     db.commit()
     db.refresh(student)
     if parent_user_id:

@@ -35,6 +35,30 @@ from app.models.base_models import (
 )
 
 
+OPEN_ENROLLMENT_STATUSES = (
+    EnrollmentStatusEnum.active,
+    EnrollmentStatusEnum.retained,
+    EnrollmentStatusEnum.provisional,
+    EnrollmentStatusEnum.on_hold,
+)
+
+
+def close_open_enrollments(
+    db: Session,
+    student_id: int,
+    target_status: EnrollmentStatusEnum,
+) -> int:
+    """Close all open/active enrollment rows for a student within the caller's transaction."""
+    return (
+        db.query(Enrollment)
+        .filter(
+            Enrollment.student_id == student_id,
+            Enrollment.status.in_(OPEN_ENROLLMENT_STATUSES),
+        )
+        .update({"status": target_status}, synchronize_session=False)
+    )
+
+
 def get_enrollment(db: Session, enrollment_id: int) -> Optional[Enrollment]:
     return (
         db.query(Enrollment)

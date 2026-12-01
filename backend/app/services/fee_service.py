@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.constants import RECEIPT_NUMBER_LOCK_KEY
 from app.models.base_models import (
     Class, DataAuditActionEnum, Enrollment, EnrollmentStatusEnum, FeeHead,
-    FeePayment, FeeStructure, Student, StudentFee,
+    FeePayment, FeeStructure, Student, StudentFee, StudentStatusEnum,
 )
 from app.schemas.fee import (
     FeeHeadCreate, FeeStructureCreate, PaymentCreate,
@@ -856,6 +856,7 @@ def get_defaulters(
         )
         .join(fee_totals, fee_totals.c.student_id == Student.id)
         .outerjoin(Class, Class.id == fee_totals.c.class_id)
+        .filter(Student.status == StudentStatusEnum.Active)
     )
 
     defaulters = []
