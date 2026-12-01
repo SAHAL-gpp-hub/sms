@@ -130,6 +130,10 @@ def mark_attendance_bulk(db: Session, entries: list[AttendanceEntry]):
             enrollment = enrollments_by_id.get(entry.enrollment_id)
             if not enrollment:
                 raise ValueError(f"Enrollment {entry.enrollment_id} not found")
+            if entry.class_id is not None and enrollment.class_id != entry.class_id:
+                raise ValueError(
+                    f"Enrollment {entry.enrollment_id} belongs to class {enrollment.class_id}, not class {entry.class_id}"
+                )
         else:
             cls = classes_by_id[entry.class_id]
             enrollment = enrollments_by_student_class_year.get(

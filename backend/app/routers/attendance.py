@@ -59,38 +59,33 @@ def mark_attendance(
                 for c in db.query(Class).filter(Class.id.in_(set(class_ids_to_lookup))).all()
             }
 
-        # Resolve the class_id set for teacher access checks (one pass, no queries).
-        resolved_class_ids: set = set()
-        for entry in entries:
-            if entry.class_id is not None:
-                resolved_class_ids.add(entry.class_id)
-            elif entry.enrollment_id is not None:
-                enrollment = enrollments_by_id.get(entry.enrollment_id)
-                if not enrollment:
-                    raise HTTPException(status_code=404, detail=f"Enrollment {entry.enrollment_id} not found")
-                resolved_class_ids.add(enrollment.class_id)
-        for class_id in resolved_class_ids:
-            ensure_class_teacher_access(current_user, class_id)
-
-        # Validate each entry resolves to an enrollment (using the pre-fetched maps).
+        # Verify enrollment ownership + class teacher assignment + class_id agreement.
         for entry in entries:
             if entry.enrollment_id is not None:
                 enrollment = enrollments_by_id.get(entry.enrollment_id)
+                if not enrollment:
+                    raise HTTPException(status_code=404, detail=f"Enrollment {entry.enrollment_id} not found")
+                ensure_class_teacher_access(current_user, enrollment.class_id)
+                if entry.class_id is not None:
+                    ensure_class_teacher_access(current_user, entry.class_id)
+                    if enrollment.class_id != entry.class_id:
+                        raise HTTPException(
+                            status_code=422,
+                            detail=f"Enrollment {entry.enrollment_id} does not belong to class {entry.class_id}",
+                        )
             else:
+                ensure_class_teacher_access(current_user, entry.class_id)
                 cls = classes_by_id.get(entry.class_id) if entry.class_id is not None else None
-                # No bulk map for (student_id, class_id) pairs: these legacy
-                # entries still need a lookup, but only for entries that don't
-                # carry an enrollment_id (typically a small minority).
                 enrollment = db.query(Enrollment).filter_by(
                     student_id=entry.student_id,
                     class_id=entry.class_id,
                     academic_year_id=cls.academic_year_id if cls else None,
                 ).first()
-            if not enrollment:
-                raise HTTPException(
-                    status_code=422,
-                    detail="Student is not enrolled in this class/year",
-                )
+                if not enrollment:
+                    raise HTTPException(
+                        status_code=422,
+                        detail="Student is not enrolled in this class/year",
+                    )
     try:
         return attendance_service.mark_attendance_bulk(db, entries)
     except ValueError as exc:
