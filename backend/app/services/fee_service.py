@@ -426,9 +426,6 @@ def allocate_payment(
     months_to_cover: int | None = None,
 ) -> list[FeePayment]:
     with _get_student_payment_lock(student_id):
-        if not (db.new or db.dirty or db.deleted):
-            db.rollback()
-            db.expire_all()
         return _allocate_payment_locked(
             db=db,
             student_id=student_id,
