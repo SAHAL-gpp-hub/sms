@@ -22,12 +22,13 @@ Changes vs previous version:
 All endpoint URLs, query params, and response shapes are unchanged.
 """
 
+import calendar
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import case, func, text
+from sqlalchemy import case, extract, func, text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -64,6 +65,41 @@ def _get_grade(percentage: float) -> str:
     return "E"
 
 
+def _subtract_months(ref_date: date, months: int) -> date:
+    """Shift ref_date back by N calendar months cleanly across SQL dialects."""
+    total_months = ref_date.year * 12 + (ref_date.month - 1) - months
+    year, month0 = divmod(total_months, 12)
+    month = month0 + 1
+    day = min(ref_date.day, calendar.monthrange(year, month)[1])
+    return date(year, month, day)
+
+
+def _academic_year_fee_totals(db: Session, academic_year_id: int) -> tuple[float, float, float, float]:
+    """Compute (net_due, collected, outstanding, collection_rate) without join fanout."""
+    payment_totals = (
+        db.query(
+            FeePayment.student_fee_id.label("student_fee_id"),
+            func.coalesce(func.sum(FeePayment.amount_paid), 0).label("total_paid"),
+        )
+        .group_by(FeePayment.student_fee_id)
+        .subquery()
+    )
+    totals = (
+        db.query(
+            func.coalesce(func.sum(StudentFee.net_amount), 0).label("net_due"),
+            func.coalesce(func.sum(payment_totals.c.total_paid), 0).label("collected"),
+        )
+        .outerjoin(payment_totals, payment_totals.c.student_fee_id == StudentFee.id)
+        .filter(StudentFee.academic_year_id == academic_year_id)
+        .first()
+    )
+    net_due = float(totals.net_due or 0)
+    collected = float(totals.collected or 0)
+    outstanding = max(net_due - collected, 0.0)
+    collection_rate = (collected / net_due * 100.0) if net_due > 0 else 0.0
+    return net_due, collected, outstanding, collection_rate
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Endpoints
 # ─────────────────────────────────────────────────────────────────────────────
@@ -74,19 +110,7 @@ def analytics_summary(
     _: CurrentUser = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ):
-    totals = (
-        db.query(
-            func.coalesce(func.sum(StudentFee.net_amount), 0).label("net_due"),
-            func.coalesce(func.sum(FeePayment.amount_paid), 0).label("collected"),
-        )
-        .outerjoin(FeePayment, FeePayment.student_fee_id == StudentFee.id)
-        .filter(StudentFee.academic_year_id == academic_year_id)
-        .first()
-    )
-    net_due      = float(totals.net_due   or 0)
-    collected    = float(totals.collected or 0)
-    outstanding  = max(net_due - collected, 0)
-    collection_rate = (collected / net_due * 100) if net_due > 0 else 0.0
+    _net_due, collected, outstanding, collection_rate = _academic_year_fee_totals(db, academic_year_id)
 
     today = date.today()
     risk_rows     = attendance_service.get_monthly_summary_bulk(db, academic_year_id, today.year, today.month)
@@ -107,33 +131,24 @@ def fee_collection_trend(
     _: CurrentUser = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ):
-    month_key = func.date_trunc("month", FeePayment.payment_date)
+    cutoff_date = _subtract_months(date.today(), months)
+    year_col = extract("year", FeePayment.payment_date).label("yr")
+    month_col = extract("month", FeePayment.payment_date).label("mo")
     rows = (
         db.query(
-            month_key.label("month"),
+            year_col,
+            month_col,
             func.coalesce(func.sum(FeePayment.amount_paid), 0).label("collected"),
         )
         .join(StudentFee, FeePayment.student_fee_id == StudentFee.id)
         .filter(StudentFee.academic_year_id == academic_year_id)
-        .filter(FeePayment.payment_date >= func.current_date() - func.make_interval(0, months))
-        .group_by(month_key)
-        .order_by(month_key)
+        .filter(FeePayment.payment_date >= cutoff_date)
+        .group_by(year_col, month_col)
+        .order_by(year_col, month_col)
         .all()
     )
 
-    totals = (
-        db.query(
-            func.coalesce(func.sum(StudentFee.net_amount), 0).label("net_due"),
-            func.coalesce(func.sum(FeePayment.amount_paid), 0).label("collected"),
-        )
-        .outerjoin(FeePayment, FeePayment.student_fee_id == StudentFee.id)
-        .filter(StudentFee.academic_year_id == academic_year_id)
-        .first()
-    )
-    net_due      = float(totals.net_due   or 0)
-    collected    = float(totals.collected or 0)
-    outstanding  = max(net_due - collected, 0)
-    collection_rate = (collected / net_due * 100) if net_due > 0 else 0.0
+    _net_due, collected, outstanding, collection_rate = _academic_year_fee_totals(db, academic_year_id)
 
     return {
         "summary": {
@@ -143,7 +158,7 @@ def fee_collection_trend(
         },
         "trend": [
             {
-                "month":     row.month.strftime("%b %Y"),
+                "month":     date(int(row.yr), int(row.mo), 1).strftime("%b %Y"),
                 "collected": float(row.collected or 0),
             }
             for row in rows
@@ -154,19 +169,26 @@ def fee_collection_trend(
 @router.get("/class-performance")
 def class_performance(
     academic_year_id: int = Query(...),
-    exam_name: str = Query(...),
+    exam_name: Optional[str] = Query(None),
+    exam_id: Optional[int] = Query(None),
     _: CurrentUser = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ):
     """
-    Returns {classes, school_average, top_class} for the given exam name.
+    Returns {classes, school_average, top_class} for the given exam name or ID.
     Each class entry: {class_name, avg_percentage}.
     Sections merged into one entry per Class.name.
     Only students with marks entered (not INCOMPLETE) are counted.
 
     Performance: single SQL pass via analytics_service (was N × get_class_results).
     """
-    return analytics_service.class_performance(db, academic_year_id, exam_name)
+    resolved_name = exam_name
+    if resolved_name is None and exam_id is not None:
+        exam = db.query(Exam).filter(Exam.id == exam_id).first()
+        resolved_name = exam.name if exam else None
+    if not resolved_name:
+        return {"classes": [], "school_average": 0.0, "top_class": None}
+    return analytics_service.class_performance(db, academic_year_id, resolved_name)
 
 
 @router.get("/grade-distribution")

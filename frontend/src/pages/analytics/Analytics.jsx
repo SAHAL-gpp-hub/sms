@@ -153,7 +153,9 @@ export default function Analytics() {
 
   const feeTrend = feeQuery.data?.trend || []
   const feeSummary = summaryQuery.data || feeQuery.data?.summary || {}
-  const classPerformance = classPerfQuery.data || []
+  const classPerformance = Array.isArray(classPerfQuery.data)
+    ? classPerfQuery.data
+    : classPerfQuery.data?.classes || []
   const attendanceTrend = attendanceQuery.data || []
   const topStudents = topStudentsQuery.data || []
   const atRiskStudents = atRiskQuery.data?.students || []
