@@ -26,7 +26,7 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel, EmailStr, Field
 from slowapi import Limiter
 from slowapi.util import get_remote_address
-from sqlalchemy import text, or_
+from sqlalchemy import func, text, or_
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -48,9 +48,21 @@ router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 
-# STEP 4.5: Rate limiter — max 10 login attempts per minute per IP.
-# The Limiter is created here and attached to app in main.py.
+# STEP 4.5 / SEC-09: Rate limiter — key login attempts by (ip, username) so
+# brute-force attempts against one account behind a shared NAT do not lock out other users.
 limiter = Limiter(key_func=get_remote_address)
+
+
+def _login_rate_limit_key(request: Request) -> str:
+    """Rate-limit key scoped by (client IP, normalized username)."""
+    ip = get_remote_address(request)
+    form_data = getattr(request, "_form", None)
+    username = ""
+    if form_data is not None:
+        raw_username = form_data.get("username")
+        if raw_username:
+            username = str(raw_username).strip().lower()
+    return f"{ip}:{username}" if username else ip
 
 
 # ---------------------------------------------------------------------------
@@ -630,7 +642,7 @@ def ensure_student_access(db: Session, current_user: CurrentUser, student_id: in
 # ---------------------------------------------------------------------------
 
 @router.post("/login", response_model=LoginResponse, summary="Login and receive a JWT token")
-@limiter.limit("10/minute")  # STEP 4.5: Brute-force protection
+@limiter.limit("10/minute", key_func=_login_rate_limit_key)  # STEP 4.5 / SEC-09: Brute-force protection per (ip, username)
 def login(
     request: Request,
     response: Response,
@@ -640,12 +652,13 @@ def login(
     """
     Accepts username (email) + password via standard OAuth2 password form.
     Returns a JWT Bearer token valid for ACCESS_TOKEN_EXPIRE_MINUTES.
-    Rate-limited to 10 attempts per minute per IP.
-    Also enforces SEC-06 per-account lockout after LOGIN_MAX_FAILURES failures.
+    Rate-limited to 10 attempts per minute per (IP, username).
+    Also enforces SEC-09 per-account lockout after LOGIN_MAX_FAILURES failures.
     """
-    # --- SEC-06: per-account lockout check ---
-    # Key is based on the username (email) so rotating IPs can't bypass it.
-    lockout_key = f"login_failures:{form_data.username.lower()}"
+    # --- SEC-09: per-account lockout check ---
+    # Key is based on the normalized username (email) so rotating IPs can't bypass it.
+    normalized_username = form_data.username.strip().lower()
+    lockout_key = f"login_failures:{normalized_username}"
     failure_count_raw = redis_client.get(lockout_key)
     failure_count = int(failure_count_raw) if failure_count_raw else 0
     if failure_count >= settings.LOGIN_MAX_FAILURES:
@@ -654,7 +667,10 @@ def login(
             detail="Account temporarily locked due to too many failed login attempts. Try again later.",
         )
 
-    user = db.query(User).filter_by(email=form_data.username, is_active=True).first()
+    user = db.query(User).filter(
+        func.lower(User.email) == normalized_username,
+        User.is_active.is_(True),
+    ).first()
 
     if not user or not verify_password(form_data.password, user.password_hash):
         # Increment failure counter; reset TTL on each failure

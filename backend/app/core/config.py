@@ -50,8 +50,8 @@ class Settings(BaseSettings):
     # SECRET_KEY.  If not set, falls back to SECRET_KEY (backward-compatible).
     # Generate: python3 -c "import secrets; print(secrets.token_hex(32))"
     OTP_HMAC_KEY: str | None = None
-    # SEC-06: account-level login lockout (tracked via Redis/in-memory)
-    LOGIN_MAX_FAILURES: int = 10        # max failures before lockout
+    # SEC-06 / SEC-09: account-level login lockout (tracked via Redis/in-memory)
+    LOGIN_MAX_FAILURES: int = 5         # max failures before lockout
     LOGIN_LOCKOUT_SECONDS: int = 900    # 15 minutes lockout window
 
     # ── Password Reset ────────────────────────────────────────────────────
