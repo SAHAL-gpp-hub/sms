@@ -88,6 +88,7 @@ class UndoPromoteRequest(BaseModel):
 class TCRequest(BaseModel):
     reason:  str = "Parent's Request"
     conduct: str = "Good"
+    force:   bool = False
 
 
 class CalendarEventRequest(BaseModel):
@@ -456,15 +457,26 @@ def clone_subjects(
 def issue_tc(
     student_id: int,
     data: TCRequest = TCRequest(),
+    force: bool = Query(default=False),
     db: Session = Depends(get_db),
     _: CurrentUser = Depends(require_role("admin")),
 ):
-    student = yearend_service.issue_tc(db, student_id, reason=data.reason)
+    try:
+        student = yearend_service.issue_tc(
+            db,
+            student_id,
+            reason=data.reason,
+            conduct=data.conduct,
+            force=data.force or force,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
     return {
-        "message": f"TC issued for {student.name_en}",
-        "status":  student.status.value if hasattr(student.status, "value") else student.status,
+        "message":   f"TC issued for {student.name_en}",
+        "status":    student.status.value if hasattr(student.status, "value") else student.status,
+        "tc_number": getattr(student, "_tc_number", None),
     }
 
 

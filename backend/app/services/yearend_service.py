@@ -1382,23 +1382,40 @@ def activate_academic_year(
 # TC
 # ─────────────────────────────────────────────────────────────────────────────
 
-def issue_tc(db: Session, student_id: int, reason: str = "Parent's Request") -> Optional[Student]:
+def issue_tc(
+    db: Session,
+    student_id: int,
+    reason: str = "Parent's Request",
+    conduct: str = "Good",
+    force: bool = False,
+) -> Optional[Student]:
     student = db.query(Student).filter_by(id=student_id).first()
     if not student:
         return None
-    cert = db.query(TransferCertificate).filter_by(student_id=student_id).first()
-    if not cert:
-        try:
-            db.execute(text(f"SELECT pg_advisory_xact_lock({TC_NUMBER_LOCK_KEY})"))
-            seq_val = db.execute(text("SELECT nextval('tc_number_seq')")).scalar()
-        except (OperationalError, ProgrammingError):
-            seq_val = (db.query(func.max(TransferCertificate.id)).scalar() or 0) + 1
-        db.add(TransferCertificate(
-            tc_number=f"TC-{date.today().year}-{int(seq_val):04d}",
-            student_id=student_id,
-            reason=reason,
-            conduct="Good",
-        ))
+    if not force:
+        year_ids = {
+            row[0]
+            for row in db.query(Enrollment.academic_year_id).filter_by(student_id=student_id).all()
+            if row[0] is not None
+        }
+        if student.academic_year_id is not None:
+            year_ids.add(student.academic_year_id)
+        unpaid = []
+        for yr_id in year_ids:
+            unpaid.extend(_get_unpaid_dues(db, student_id, yr_id))
+        if unpaid:
+            raise ValueError(
+                f"Cannot issue TC for {student.name_en}: {len(unpaid)} unpaid fee item(s) remain. Pass force=true to override."
+            )
+
+    cert = _ensure_tc_certificate(
+        db,
+        student_id,
+        reason=reason,
+        conduct=conduct,
+        commit=False,
+        update_existing=True,
+    )
     student.status = StudentStatusEnum.TC_Issued
     if reason:
         student.reason_for_leaving = reason
@@ -1407,6 +1424,7 @@ def issue_tc(db: Session, student_id: int, reason: str = "Parent's Request") -> 
     close_open_enrollments(db, student_id, EnrollmentStatusEnum.transferred)
     db.commit()
     db.refresh(student)
+    student._tc_number = cert.tc_number
     return student
 
 
@@ -1415,15 +1433,26 @@ def _ensure_tc_certificate(
     student_id: int,
     reason: Optional[str] = None,
     conduct: Optional[str] = None,
+    commit: bool = True,
+    update_existing: bool = False,
 ) -> TransferCertificate:
     """
     Return an existing TransferCertificate for a student or create one atomically.
 
     Uses a DB advisory lock + sequence when available, with an ID-based fallback
-    for local/test setups. Persists and commits newly created certificates.
+    for local/test setups. Persists newly created certificates (and commits by
+    default so callers outside issue_tc retain standalone persistence).
     """
     cert = db.query(TransferCertificate).filter_by(student_id=student_id).first()
     if cert:
+        if update_existing:
+            if reason:
+                cert.reason = reason
+            if conduct:
+                cert.conduct = conduct
+            if commit:
+                db.commit()
+                db.refresh(cert)
         return cert
 
     try:
@@ -1442,8 +1471,11 @@ def _ensure_tc_certificate(
         conduct=resolved_conduct,
     )
     db.add(cert)
-    db.commit()
-    db.refresh(cert)
+    if commit:
+        db.commit()
+        db.refresh(cert)
+    else:
+        db.flush()
     return cert
 
 
