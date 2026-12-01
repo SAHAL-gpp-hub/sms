@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { SELECTED_YEAR_KEY, warmCurrentYearCache, yearendAPI } from '../services/api'
 import { ACADEMIC_YEAR_CHANGED, AcademicYearContext } from '../contexts/academicYearContext'
@@ -40,14 +40,8 @@ export default function AcademicYearProvider({ children }) {
     }))
   }, [queryClient])
 
-  // FIX: track whether initial load has run with a ref so loadYears does NOT
-  // depend on selectedYearId. The old dependency caused a re-render loop:
-  //   selectedYearId changes → new loadYears ref → effect re-fires → load again.
-  const hasLoadedRef = useRef(false)
-
-  // FIX: remove selectedYearId from the dependency array entirely.
-  // loadYears only needs to be stable across renders; it reads the current
-  // stored value at call time via getStoredYearId() instead of closing over state.
+  // Remove selectedYearId from loadYears's dependencies so switching years
+  // doesn't re-trigger the initial mount fetch; stored year is read via getStoredYearId().
   const loadYears = useCallback(() => {
     let alive = true
     setLoading(true)
@@ -97,13 +91,9 @@ export default function AcademicYearProvider({ children }) {
     return () => { alive = false }
   }, []) // FIX: stable — no selectedYearId dependency
 
-  // FIX: run once on mount only, not every time loadYears changes.
-  // The old code used [loadYears] as the dependency which re-fired the effect
-  // whenever selectedYearId changed (since loadYears depended on it).
+  // Schedule initial load asynchronously and cancel on unmount so React
+  // StrictMode remounts cleanly re-run loadYears without deadlocking.
   useEffect(() => {
-    if (hasLoadedRef.current) return
-    hasLoadedRef.current = true
-
     let cleanup = () => {}
     const timer = window.setTimeout(() => {
       cleanup = loadYears() || (() => {})
@@ -112,7 +102,7 @@ export default function AcademicYearProvider({ children }) {
       window.clearTimeout(timer)
       cleanup()
     }
-  }, [loadYears]) // loadYears is now stable so this only fires once
+  }, [loadYears])
 
   const selectedYear = useMemo(
     () => years.find(y => String(y.id) === String(selectedYearId)) || null,
