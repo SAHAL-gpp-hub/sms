@@ -25,7 +25,7 @@ from decimal import Decimal
 import logging
 from typing import Optional
 
-from sqlalchemy import func, text, extract, or_
+from sqlalchemy import func, text, extract, or_, select
 from sqlalchemy.orm import Session, joinedload  
 
 from app.core.constants import RECEIPT_NUMBER_LOCK_KEY
@@ -290,21 +290,33 @@ def assign_fees_to_class(
 # Student Ledger
 # ──────────────────────────────────────────────────────────────
 
+def _carried_forward_source_ids_subquery():
+    """Return StudentFee IDs whose unpaid remainder was carried forward into an active arrear."""
+    return select(StudentFee.source_invoice_id).where(
+        StudentFee.source_invoice_id.isnot(None),
+        StudentFee.invoice_type == "arrear",
+    )
+
+
 def get_student_ledger(db: Session, student_id: int) -> Optional[StudentLedger]:
     student = db.query(Student).filter_by(id=student_id).first()
     if not student:
         return None
 
-    # Show the complete ledger across years. Student.academic_year_id changes on
-    # promotion, while old invoices keep their original year stamp.
+    # Show the active cross-year ledger without double-counting source invoices
+    # whose unpaid balance has already been carried forward as an arrear.
     student_fees = (
         db.query(StudentFee)
         .options(
             joinedload(StudentFee.fee_structure).joinedload(FeeStructure.fee_head),
             joinedload(StudentFee.payments),
         )
-        .join(Enrollment, Enrollment.id == StudentFee.enrollment_id)
-        .filter(Enrollment.student_id == student_id)
+        .outerjoin(Enrollment, Enrollment.id == StudentFee.enrollment_id)
+        .filter(
+            or_(StudentFee.student_id == student_id, Enrollment.student_id == student_id),
+            ~StudentFee.id.in_(_carried_forward_source_ids_subquery()),
+        )
+        .order_by(StudentFee.id)
         .all()
     )
 
@@ -421,12 +433,13 @@ def allocate_payment(
             f"months_to_cover must be 3, 6, 9, or 12 (got {months_to_cover})"
         )
 
-    from sqlalchemy import or_
     query = db.query(StudentFee).outerjoin(Enrollment, Enrollment.id == StudentFee.enrollment_id).filter(
         or_(StudentFee.student_id == student_id, Enrollment.student_id == student_id)
     )
     if academic_year_id:
         query = query.filter(StudentFee.academic_year_id == academic_year_id)
+    elif not student_fee_id:
+        query = query.filter(~StudentFee.id.in_(_carried_forward_source_ids_subquery()))
     if student_fee_id:
         query = query.filter(StudentFee.id == student_fee_id)
 
@@ -603,11 +616,16 @@ def record_payment(db: Session, data: PaymentCreate, actor_user_id: int | None =
     )
     cls = db.query(Class).filter_by(id=enrollment.class_id).first() if enrollment else None
 
-    from sqlalchemy import or_
     total_balance_after = Decimal("0.00")
-    all_fees = db.query(StudentFee).outerjoin(Enrollment, Enrollment.id == StudentFee.enrollment_id).filter(
-        or_(StudentFee.student_id == data.student_id, Enrollment.student_id == data.student_id)
-    ).all()
+    all_fees = (
+        db.query(StudentFee)
+        .outerjoin(Enrollment, Enrollment.id == StudentFee.enrollment_id)
+        .filter(
+            or_(StudentFee.student_id == data.student_id, Enrollment.student_id == data.student_id),
+            ~StudentFee.id.in_(_carried_forward_source_ids_subquery()),
+        )
+        .all()
+    )
     for sf in all_fees:
         paid = Decimal(str(
             db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0))
@@ -737,7 +755,10 @@ def get_defaulters(
     if academic_year_id is not None:
         fee_totals = fee_totals.filter(Enrollment.academic_year_id == academic_year_id)
     else:
-        fee_totals = fee_totals.filter(Enrollment.status.in_(ACTIVE_ENROLLMENT_STATUSES))
+        fee_totals = fee_totals.filter(
+            Enrollment.status.in_(ACTIVE_ENROLLMENT_STATUSES),
+            ~StudentFee.id.in_(_carried_forward_source_ids_subquery()),
+        )
 
     if class_id is not None:
         fee_totals = fee_totals.filter(Enrollment.class_id == class_id)
@@ -870,7 +891,10 @@ def get_collection_summary(
     if academic_year_id is not None:
         fee_totals = fee_totals.filter(Enrollment.academic_year_id == academic_year_id)
     else:
-        fee_totals = fee_totals.filter(Enrollment.status.in_(ACTIVE_ENROLLMENT_STATUSES))
+        fee_totals = fee_totals.filter(
+            Enrollment.status.in_(ACTIVE_ENROLLMENT_STATUSES),
+            ~StudentFee.id.in_(_carried_forward_source_ids_subquery()),
+        )
 
     if class_id is not None:
         fee_totals = fee_totals.filter(Enrollment.class_id == class_id)
