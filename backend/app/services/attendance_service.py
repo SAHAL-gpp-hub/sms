@@ -420,18 +420,26 @@ def get_dashboard_stats(db: Session, academic_year_id: Optional[int] = None) -> 
     total_paid = total_paid_query.scalar() or Decimal("0")
     total_outstanding = total_due - total_paid
 
+    payment_totals = (
+        db.query(
+            FeePayment.student_fee_id.label("student_fee_id"),
+            func.coalesce(func.sum(FeePayment.amount_paid), 0).label("total_paid"),
+        )
+        .group_by(FeePayment.student_fee_id)
+        .subquery()
+    )
     defaulter_rows = (
         db.query(
             Student.id.label("student_id"),
             (
                 func.coalesce(func.sum(StudentFee.net_amount), 0)
-                - func.coalesce(func.sum(FeePayment.amount_paid), 0)
+                - func.coalesce(func.sum(payment_totals.c.total_paid), 0)
             ).label("balance"),
         )
         .join(Enrollment, Enrollment.student_id == Student.id)
         .join(StudentFee, StudentFee.enrollment_id == Enrollment.id, isouter=True)
         .join(FeeStructure, StudentFee.fee_structure_id == FeeStructure.id, isouter=True)
-        .outerjoin(FeePayment, FeePayment.student_fee_id == StudentFee.id)
+        .outerjoin(payment_totals, payment_totals.c.student_fee_id == StudentFee.id)
         .filter(Enrollment.academic_year_id == current_year_id if current_year_id else True)
         .filter(Enrollment.status.in_(ACTIVE_ENROLLMENT_STATUSES))
         .group_by(Student.id)
