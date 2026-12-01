@@ -143,7 +143,7 @@ class StudentLedgerItem(BaseModel):
     paid_amount: Decimal
     balance: Decimal
     student_fee_id: int
-    enrollment_id: int
+    enrollment_id: Optional[int] = None
     academic_year_id: Optional[int] = None
     invoice_type: str = "regular"
     # Month-based payment tracking — months covered so far (0..12).
