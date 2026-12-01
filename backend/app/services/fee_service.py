@@ -298,6 +298,11 @@ def _carried_forward_source_ids_subquery():
     )
 
 
+def _months_amount(annual_total: Decimal, months: int) -> Decimal:
+    """Multiply by months before dividing by 12 to avoid per-month quantization drift."""
+    return (annual_total * Decimal(str(months)) / Decimal("12")).quantize(Decimal("0.01"))
+
+
 def get_student_ledger(db: Session, student_id: int) -> Optional[StudentLedger]:
     student = db.query(Student).filter_by(id=student_id).first()
     if not student:
@@ -472,7 +477,7 @@ def allocate_payment(
         )
         per_month_rate = (regular_original / Decimal("12")).quantize(Decimal("0.01"))
         if amount < total_outstanding:
-            expected = (per_month_rate * Decimal(str(months_to_cover))).quantize(Decimal("0.01"))
+            expected = _months_amount(regular_original, months_to_cover)
             if abs(amount - expected) > Decimal("0.02"):
                 raise ValueError(
                     f"Amount ₹{amount} doesn't match {months_to_cover} months "
@@ -1125,7 +1130,7 @@ def get_payment_options(db: Session, student_id: int) -> dict:
         # Secondaries: only 6 and 3 (never 9 or 12), strictly smaller than remaining.
         for months in (6, 3):
             if months < remaining_months:
-                amount = (per_month_rate * Decimal(str(months))).quantize(Decimal("0.01"))
+                amount = _months_amount(total_original, months)
                 options.append({
                     "months": months,
                     "amount": amount,

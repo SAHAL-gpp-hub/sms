@@ -309,7 +309,7 @@ def create_current_year_order(
             )
         )
         per_month_rate = _money(regular_original / Decimal("12"))
-        expected = _money(per_month_rate * Decimal(str(months_to_cover)))
+        expected = _money(regular_original * Decimal(str(months_to_cover)) / Decimal("12"))
         if abs(amount - expected) > Decimal("0.02"):
             raise HTTPException(
                 status_code=400,

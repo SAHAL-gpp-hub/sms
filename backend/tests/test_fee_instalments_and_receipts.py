@@ -92,7 +92,7 @@ def test_fee_instalments_and_receipts(tmp_path):
         db.commit()
 
         # Verify payment options — month-based, 0 months paid → 12/6/3 offered.
-        # total_original = 2000.00, per_month_rate = 2000/12 = 166.67
+        # total_original = 2000.00 -> exact fractional totals (2000*6/12=1000.00, 2000*3/12=500.00)
         options = fee_service.get_payment_options(db, student.id)
         assert options["summary"]["total_balance"] == Decimal("2000.00")
         assert options["summary"]["months_paid"] == 0
@@ -101,21 +101,21 @@ def test_fee_instalments_and_receipts(tmp_path):
         assert [o["months"] for o in options["summary"]["options"]] == [12, 6, 3]
         assert options["summary"]["options"][0]["clears_all"] is True
         assert options["summary"]["options"][0]["amount"] == Decimal("2000.00")  # clears all = exact balance
-        assert options["summary"]["options"][1]["amount"] == Decimal("1000.02")  # 6 * 166.67
-        assert options["summary"]["options"][2]["amount"] == Decimal("500.01")   # 3 * 166.67
+        assert options["summary"]["options"][1]["amount"] == Decimal("1000.00")  # (2000 * 6) / 12
+        assert options["summary"]["options"][2]["amount"] == Decimal("500.00")   # (2000 * 3) / 12
 
-        # Pay 3 months (amount = 3 * 166.67 = 500.01), allocated proportionally.
+        # Pay 3 months (amount = 2000 * 3 / 12 = 500.00), allocated proportionally.
         p1 = fee_service.record_payment(db, PaymentCreate(
             student_id=student.id,
-            amount_paid=Decimal("500.01"),
+            amount_paid=Decimal("500.00"),
             mode="Cash",
             payment_date=date(2025, 6, 15),
             months_to_cover=3,
         ))
-        assert p1["total_amount"] == Decimal("500.01")
+        assert p1["total_amount"] == Decimal("500.00")
         assert p1["student_name"] == "Test Student"
-        assert p1["total_balance_after"] == Decimal("1499.99")
-        # Both fee heads receive a proportional share (1200/2000 and 800/2000 of 500.01).
+        assert p1["total_balance_after"] == Decimal("1500.00")
+        # Both fee heads receive a proportional share (1200/2000 and 800/2000 of 500.00).
         assert len(p1["allocations"]) == 2
 
         # After paying 3 months, options should offer 9 (clears all), 6, 3.
@@ -124,7 +124,7 @@ def test_fee_instalments_and_receipts(tmp_path):
         assert options_after["summary"]["remaining_months"] == 9
         assert [o["months"] for o in options_after["summary"]["options"]] == [9, 6, 3]
         assert options_after["summary"]["options"][0]["clears_all"] is True
-        assert options_after["summary"]["options"][0]["amount"] == Decimal("1499.99")  # exact balance
+        assert options_after["summary"]["options"][0]["amount"] == Decimal("1500.00")  # exact balance
 
         # Verify monthly collections function
         collections = fee_service.get_monthly_collections(db, month=6, academic_year_id=year.id)
