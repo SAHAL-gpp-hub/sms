@@ -636,12 +636,17 @@ def ensure_student_access(db: Session, current_user: CurrentUser, student_id: in
     if current_user.role == "admin":
         return student
     if current_user.role == "teacher":
-        has_access = db.query(Enrollment.id).filter(
-            Enrollment.student_id == student.id,
-            Enrollment.class_id.in_(current_user.assigned_class_ids or [-1]),
-        ).first()
-        if not has_access:
-            ensure_class_access(current_user, student.class_id)
+        assigned_ids = current_user.assigned_class_ids or []
+        has_access = (
+            student.class_id in assigned_ids
+            or db.query(Enrollment.id).filter(
+                Enrollment.student_id == student.id,
+                Enrollment.class_id.in_(assigned_ids or [-1]),
+            ).first()
+            is not None
+        )
+        if has_access:
+            return student
     if current_user.role == "parent" and student_id in current_user.linked_student_ids:
         return student
 

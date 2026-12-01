@@ -19,6 +19,7 @@ const PortalLayout = lazy(() => import('./layouts/PortalLayout'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const EnrollmentManager = lazy(() => import('./pages/enrollments/EnrollmentManager'))
 const StudentList = lazy(() => import('./pages/students/StudentList'))
+const StudentDetail = lazy(() => import('./pages/students/StudentDetail'))
 const StudentForm = lazy(() => import('./pages/students/StudentForm'))
 const FeeStructure = lazy(() => import('./pages/fees/FeeStructure'))
 const StudentFees = lazy(() => import('./pages/fees/StudentFees'))
@@ -147,6 +148,7 @@ export default function App() {
           {/* Students */}
           <Route path="students" element={<RoleRoute roles={['admin', 'teacher']}><StudentList /></RoleRoute>} />
           <Route path="students/new" element={<RoleRoute roles={['admin']}><StudentForm /></RoleRoute>} />
+          <Route path="students/:id" element={<RoleRoute roles={['admin', 'teacher']}><StudentDetail /></RoleRoute>} />
           <Route path="students/:id/edit" element={<RoleRoute roles={['admin']}><StudentForm /></RoleRoute>} />
           <Route path="enrollments" element={<RoleRoute roles={['admin', 'teacher']}><EnrollmentManager /></RoleRoute>} />
 

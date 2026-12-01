@@ -155,9 +155,27 @@ function StudentCard({ student, cls, isAdmin, onDelete, onDownloadTC }) {
             </button>
           </>
         ) : (
-          <div style={{ gridColumn: '1 / -1', fontSize: '12px', color: 'var(--text-tertiary)', fontWeight: 600, textAlign: 'center', padding: '8px' }}>
-            View-only · Contact admin for changes
-          </div>
+          <Link
+            to={`/students/${student.id}`}
+            style={{
+              gridColumn: '1 / -1',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '10px 8px',
+              borderRadius: '9px',
+              fontSize: '13px',
+              fontWeight: 700,
+              color: 'var(--brand-700)',
+              background: 'var(--brand-50)',
+              border: '1px solid var(--brand-100)',
+              textDecoration: 'none',
+              touchAction: 'manipulation',
+              minHeight: 44,
+            }}
+          >
+            View Details
+          </Link>
         )}
       </div>
     </div>
@@ -455,13 +473,14 @@ export default function StudentList() {
                           <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                             {isAdmin ? (
                               <>
+                                <Link to={`/students/${s.id}`} style={{ display: 'inline-flex', alignItems: 'center', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)', background: 'var(--gray-50)', border: '1px solid var(--border-default)', textDecoration: 'none' }}>View</Link>
                                 <Link to={`/students/${s.id}/edit`} style={{ display: 'inline-flex', alignItems: 'center', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--brand-600)', background: 'var(--brand-50)', border: '1px solid var(--brand-100)', textDecoration: 'none' }}>Edit</Link>
                                 <Link to={`/fees/student/${s.id}`} style={{ display: 'inline-flex', alignItems: 'center', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--success-700)', background: 'var(--success-50)', border: '1px solid var(--success-100)', textDecoration: 'none' }}>Fees</Link>
                                 <button onClick={() => handleDownloadTC(s.id)} style={{ padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', background: 'var(--gray-100)', border: '1px solid var(--border-default)', cursor: 'pointer', fontFamily: 'var(--font-sans)' }}>TC</button>
                                 <button onClick={() => setDeleteTarget({ id: s.id, name: s.name_en })} style={{ padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--danger-600)', background: 'var(--danger-50)', border: '1px solid var(--danger-100)', cursor: 'pointer', fontFamily: 'var(--font-sans)' }}>Withdraw</button>
                               </>
                             ) : (
-                              <span style={{ color: 'var(--text-tertiary)', fontSize: '12px', fontWeight: 700 }}>View only</span>
+                              <Link to={`/students/${s.id}`} style={{ display: 'inline-flex', alignItems: 'center', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--brand-600)', background: 'var(--brand-50)', border: '1px solid var(--brand-100)', textDecoration: 'none' }}>View</Link>
                             )}
                           </div>
                         </td>
