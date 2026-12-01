@@ -100,6 +100,8 @@ services:
     # SECURITY FIX (3.5): removed bind-mount ./backend:/app — this overwrites
     # the built image in production and leaks source code to the host path.
     # Use docker-compose.dev.yml (which adds the mount) for local development.
+    volumes:
+      - ./uploads:/app/uploads
     ports:
       - "8000:8000"
     depends_on:
