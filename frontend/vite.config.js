@@ -10,8 +10,15 @@ import react from '@vitejs/plugin-react'
  * contacted. nginx.conf handles the same proxy in the production Docker
  * build, but Vite's built-in server needs its own proxy config.
  */
+const enableSpeedInsights = Boolean(
+    globalThis.process?.env?.VERCEL || globalThis.process?.env?.VITE_ENABLE_SPEED_INSIGHTS
+)
+
 export default defineConfig({
     plugins: [react()],
+    define: {
+        'import.meta.env.VITE_ENABLE_SPEED_INSIGHTS': JSON.stringify(enableSpeedInsights ? 'true' : 'false'),
+    },
     server: {
         port: 5173,
         proxy: {
@@ -21,6 +28,15 @@ export default defineConfig({
                 changeOrigin: true,
                 // Uncomment the line below if you need to strip /api prefix:
                 // rewrite: (path) => path.replace(/^\/api/, ''),
+            },
+        },
+    },
+    preview: {
+        port: 4173,
+        proxy: {
+            '/api': {
+                target: 'http://localhost:8000',
+                changeOrigin: true,
             },
         },
     },

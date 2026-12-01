@@ -109,11 +109,13 @@ function AuthHydrator() {
   return null
 }
 
+const SPEED_INSIGHTS_ENABLED = import.meta.env.VITE_ENABLE_SPEED_INSIGHTS === 'true'
+
 export default function App() {
   return (
     <BrowserRouter>
       <AuthHydrator />
-      <SpeedInsights />
+      {SPEED_INSIGHTS_ENABLED && <SpeedInsights />}
       <ErrorBoundary>
         <Suspense fallback={<RouteFallback />}>
           <Routes>

@@ -26,8 +26,9 @@ test.describe('UX recovery public flows', () => {
   test('login is role-neutral and exposes activation path', async ({ page }) => {
     await page.goto('/login')
     await expect(page.getByText(/school portal/i).first()).toBeVisible()
-    await expect(page.getByRole('link', { name: /parent\/student activation/i })).toBeVisible()
+    await expect(page.getByRole('link', { name: /parent\s*\/\s*student activation/i })).toBeVisible()
     await expect(page.getByText(/administrator portal/i)).toHaveCount(0)
+    await expect(page.getByText(/student portal/i)).toHaveCount(0)
   })
 
   test('invite link skips admission-number puzzle and goes straight to OTP', async ({ page }) => {
@@ -48,6 +49,8 @@ test.describe('UX recovery public flows', () => {
   test('mobile activation screen has no horizontal overflow', async ({ page, isMobile }) => {
     test.skip(!isMobile, 'mobile-only layout check')
     await page.goto('/activate-account')
+    await expect(page.getByRole('button', { name: /parent\s*\/\s*guardian/i })).toBeVisible()
+    await expect(page.getByRole('button', { name: /student/i })).toHaveCount(0)
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
     expect(overflow).toBe(false)
   })
