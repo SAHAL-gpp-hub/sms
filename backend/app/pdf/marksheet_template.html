@@ -347,11 +347,11 @@
                 {% elif student.result == 'INCOMPLETE' %}
                     <span class="result-incomplete">INCOMPLETE</span>
 
-                {% elif student.result == 'LOCKED' %}
-                    <span class="result-locked">LOCKED</span>
-
                 {% else %}
                     <span>—</span>
+                {% endif %}
+                {% if student.is_locked %}
+                    <span class="result-locked" style="margin-left:4px;">LOCKED</span>
                 {% endif %}
             </td>
         </tr>

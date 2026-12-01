@@ -807,8 +807,6 @@ def _grade_one_student(
 
     if is_incomplete:
         result_str = "INCOMPLETE"
-    elif is_locked:
-        result_str = "LOCKED"
     else:
         result_str = "FAIL" if has_fail else "PASS"
 
@@ -1129,21 +1127,19 @@ def get_class_results(db: Session, exam_id: int, class_id: int):
     passed     = [r for r in results if r["result"] == "PASS"]
     failed     = [r for r in results if r["result"] == "FAIL"]
     incomplete = [r for r in results if r["result"] == "INCOMPLETE"]
-    locked     = [r for r in results if r["result"] == "LOCKED"]
 
     passed.sort(    key=lambda x: x["percentage"],   reverse=True)
     failed.sort(    key=lambda x: x["percentage"],   reverse=True)
     incomplete.sort(key=lambda x: x["student_name"])
-    locked.sort(    key=lambda x: x["student_name"])
 
     rank = 1
     for r in passed:
         r["class_rank"] = rank
         rank += 1
-    for r in failed + incomplete + locked:
+    for r in failed + incomplete:
         r["class_rank"] = None
 
-    results = passed + failed + incomplete + locked
+    results = passed + failed + incomplete
 
     request_cache[cache_key] = results
     return results
