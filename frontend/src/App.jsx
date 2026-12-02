@@ -2,7 +2,14 @@
 import { Suspense, lazy, useEffect } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
-import { SpeedInsights } from '@vercel/speed-insights/react'
+const SpeedInsights = lazy(() =>
+  import('@vercel/speed-insights/react').then((mod) => ({ default: mod.SpeedInsights }))
+)
+const IS_LOCAL_HOST =
+  typeof window !== 'undefined' &&
+  ['localhost', '127.0.0.1', '::1', ''].includes(window.location.hostname)
+const SPEED_INSIGHTS_ENABLED =
+  import.meta.env.VITE_ENABLE_SPEED_INSIGHTS === 'true' && !IS_LOCAL_HOST
 import { getRole, getToken, getTokenExpiry, normalizeAuthUser, setAuthUser, setToken } from './services/auth'
 import { authAPI } from './services/api'
 import ErrorBoundary from './components/ErrorBoundary'
@@ -110,13 +117,15 @@ function AuthHydrator() {
   return null
 }
 
-const SPEED_INSIGHTS_ENABLED = import.meta.env.VITE_ENABLE_SPEED_INSIGHTS === 'true'
-
 export default function App() {
   return (
     <BrowserRouter>
       <AuthHydrator />
-      {SPEED_INSIGHTS_ENABLED && <SpeedInsights />}
+      {SPEED_INSIGHTS_ENABLED && (
+        <Suspense fallback={null}>
+          <SpeedInsights />
+        </Suspense>
+      )}
       <ErrorBoundary>
         <Suspense fallback={<RouteFallback />}>
           <Routes>

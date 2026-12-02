@@ -104,7 +104,7 @@ export default function HomeworkDetail() {
       <PageHeader
         title={hw.title}
         subtitle={`Class ${hw.class_name || hw.class_id} · ${hw.subject_name || 'Subject'}`}
-        action={
+        actions={
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             <Link to={`/homework/${id}/edit`} className="btn btn-secondary btn-md">
               Edit Assignment
