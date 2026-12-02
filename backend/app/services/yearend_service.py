@@ -41,6 +41,7 @@ from sqlalchemy import func, text
 from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 from sqlalchemy.orm import Session
 
+from app.core.cache import invalidate_reporting_caches
 from app.models.base_models import (
     AcademicYear, AuditLog, AuditOperationEnum, Class, Enrollment,
     EnrollmentStatusEnum, Exam, FeePayment, FeeStructure, Mark, Student,
@@ -909,6 +910,7 @@ def bulk_promote_students(
 
     # ── 11. Single commit — atomic ─────────────────────────────────────────────
     db.commit()
+    invalidate_reporting_caches(include_setup=True)
 
     # ── 12. Build final report ────────────────────────────────────────────────
     return {
@@ -1034,6 +1036,7 @@ def undo_promotion(
     )
 
     db.commit()
+    invalidate_reporting_caches(include_setup=True)
     return {"undone": undone_count, "class": current_class.name}
 
 
@@ -1373,6 +1376,7 @@ def activate_academic_year(
         year_id, None, 0, {"label": year.label},
     )
     db.commit()
+    invalidate_reporting_caches(include_setup=True)
 
     return {
         "activated": year.label,
@@ -1426,6 +1430,7 @@ def issue_tc(
 
     close_open_enrollments(db, student_id, EnrollmentStatusEnum.transferred)
     db.commit()
+    invalidate_reporting_caches()
     db.refresh(student)
     student._tc_number = cert.tc_number
     return student

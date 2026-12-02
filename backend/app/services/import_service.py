@@ -14,9 +14,11 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 from sqlalchemy.orm import Session
 
+from app.core.cache import invalidate_reporting_caches
 from app.models.base_models import (
     AcademicYear,
     Class,
+    EnrollmentStatusEnum,
     ImportBatch,
     ImportBatchItem,
     ImportStatusEnum,
@@ -25,6 +27,7 @@ from app.models.base_models import (
 )
 from app.schemas.student import StudentCreate
 from app.services import student_service
+from app.services.enrollment_service import close_open_enrollments
 from app.services.yearend_service import normalize_class_name
 
 MAX_IMPORT_FILE_SIZE = 5 * 1024 * 1024
@@ -746,6 +749,7 @@ def commit_students_import(
                          'created_classes': created_classes,
                          'created_students_preview': created_students[:10]}
         db.commit()
+        invalidate_reporting_caches(include_setup=bool(created_classes))
     except Exception:
         db.rollback()
         raise
@@ -787,6 +791,7 @@ def rollback_student_import(db: Session, batch_id: int, actor: Any) -> dict[str,
             student.status = StudentStatusEnum.Left
             if not student.reason_for_leaving:
                 student.reason_for_leaving = f'Rolled back import batch #{batch.id}'
+            close_open_enrollments(db, student.id, EnrollmentStatusEnum.dropped)
             deactivated += 1
         else:
             skipped += 1
@@ -800,6 +805,7 @@ def rollback_student_import(db: Session, batch_id: int, actor: Any) -> dict[str,
         'preserved_classes':      len(class_items),
     }
     db.commit()
+    invalidate_reporting_caches()
     return {
         'batch_id':         batch.id,
         'status':           batch.status.value if hasattr(batch.status, 'value') else batch.status,

@@ -116,3 +116,16 @@ class HybridCache:
 # Module-level singleton used by fees.py, analytics.py, etc.
 # Drop-in replacement — same .get / .set / .invalidate_prefix API.
 response_cache = HybridCache()
+
+
+def invalidate_reporting_caches(*, include_setup: bool = False) -> None:
+    """Clear derived response and PDF report caches after state-changing mutations."""
+    response_cache.invalidate_prefix("defaulters:")
+    response_cache.invalidate_prefix("dashboard_stats:")
+    response_cache.invalidate_prefix("collection-summary:")
+    if include_setup:
+        response_cache.invalidate_prefix("setup:")
+    from app.pdf import pdf_cache
+
+    pdf_cache.invalidate_prefix("pdf:report:defaulter")
+    pdf_cache.invalidate_prefix("pdf:report:attendance")

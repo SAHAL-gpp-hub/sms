@@ -22,7 +22,7 @@ from typing import Optional
 from decimal import Decimal
 
 from app.core.database import get_db
-from app.core.cache import response_cache
+from app.core.cache import invalidate_reporting_caches, response_cache
 from app.core.config import settings
 from app.models.base_models import AcademicYear, StudentFee, FeePayment
 from app.models.base_models import Enrollment, EnrollmentStatusEnum, FeeStructure
@@ -34,7 +34,6 @@ from app.schemas.fee import (
     PaymentCreate, PaymentHistoryOut, PaymentOut,
     StudentLedger,
 )
-from app.pdf import pdf_cache
 from app.services import fee_service
 
 router = APIRouter(prefix="/api/v1/fees", tags=["Fees"])
@@ -52,10 +51,7 @@ def _get_defaulters_lock(cache_key: str) -> threading.Lock:
         return lock
 
 def _invalidate_fee_caches() -> None:
-    response_cache.invalidate_prefix("defaulters:")
-    response_cache.invalidate_prefix("dashboard_stats:")
-    response_cache.invalidate_prefix("collection-summary:")
-    pdf_cache.invalidate_prefix("pdf:report:defaulter")
+    invalidate_reporting_caches()
 
 
 # ---------------------------------------------------------------------------

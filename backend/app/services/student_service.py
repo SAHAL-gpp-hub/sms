@@ -30,6 +30,7 @@ from app.models.base_models import (
     DataAuditActionEnum,
     Student, StudentStatusEnum, User,
 )
+from app.core.cache import invalidate_reporting_caches
 from app.core.config import settings
 from app.schemas.student import StudentCreate, StudentUpdate
 from fastapi import HTTPException
@@ -199,6 +200,7 @@ def _persist_student(
         _create_enrollment_for_student(db, student)
         if auto_commit:
             db.commit()
+            invalidate_reporting_caches()
             db.refresh(student)
         if student.parent_user_id:
             from app.routers.auth import invalidate_current_user_cache
@@ -246,6 +248,7 @@ def create_student(db: Session, data: StudentCreate, actor_user_id: int | None =
         new_value=model_snapshot(student),
     )
     db.commit()
+    invalidate_reporting_caches()
     db.refresh(student)
     return student
 
@@ -426,6 +429,7 @@ def update_student(
         new_value=model_snapshot(student),
     )
     db.commit()
+    invalidate_reporting_caches()
     db.refresh(student)
     return student
 
@@ -457,4 +461,5 @@ def delete_student(db: Session, student_id: int, actor_user_id: int | None = Non
         new_value=model_snapshot(student),
     )
     db.commit()
+    invalidate_reporting_caches()
     return True
