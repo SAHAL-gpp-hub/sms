@@ -39,21 +39,36 @@ def _table_exists(table: str) -> bool:
 
 
 def upgrade() -> None:
+    is_sqlite = op.get_bind().dialect.name == "sqlite"
     # ── marks: unique constraint ─────────────────────────────────────────
     if _table_exists("marks") and not _constraint_exists("marks", "uq_mark_student_subject_exam"):
-        op.create_unique_constraint(
-            "uq_mark_student_subject_exam",
-            "marks",
-            ["student_id", "subject_id", "exam_id"],
-        )
+        if is_sqlite:
+            with op.batch_alter_table("marks") as batch_op:
+                batch_op.create_unique_constraint(
+                    "uq_mark_student_subject_exam",
+                    ["student_id", "subject_id", "exam_id"],
+                )
+        else:
+            op.create_unique_constraint(
+                "uq_mark_student_subject_exam",
+                "marks",
+                ["student_id", "subject_id", "exam_id"],
+            )
 
     # ── attendance: unique constraint ────────────────────────────────────
     if _table_exists("attendance") and not _constraint_exists("attendance", "uq_attendance_student_class_date"):
-        op.create_unique_constraint(
-            "uq_attendance_student_class_date",
-            "attendance",
-            ["student_id", "class_id", "date"],
-        )
+        if is_sqlite:
+            with op.batch_alter_table("attendance") as batch_op:
+                batch_op.create_unique_constraint(
+                    "uq_attendance_student_class_date",
+                    ["student_id", "class_id", "date"],
+                )
+        else:
+            op.create_unique_constraint(
+                "uq_attendance_student_class_date",
+                "attendance",
+                ["student_id", "class_id", "date"],
+            )
 
     # ── token_blocklist table ─────────────────────────────────────────────
     if not _table_exists("token_blocklist"):
@@ -64,7 +79,7 @@ def upgrade() -> None:
             sa.Column(
                 "created_at",
                 sa.DateTime(timezone=True),
-                server_default=sa.text("now()"),
+                server_default=sa.func.now(),
                 nullable=True,
             ),
             sa.PrimaryKeyConstraint("id"),
@@ -74,6 +89,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    is_sqlite = op.get_bind().dialect.name == "sqlite"
     # ── token_blocklist ───────────────────────────────────────────────────
     if _table_exists("token_blocklist"):
         op.drop_index("ix_token_blocklist_jti", table_name="token_blocklist")
@@ -81,12 +97,20 @@ def downgrade() -> None:
 
     # ── attendance ────────────────────────────────────────────────────────
     if _constraint_exists("attendance", "uq_attendance_student_class_date"):
-        op.drop_constraint(
-            "uq_attendance_student_class_date", "attendance", type_="unique"
-        )
+        if is_sqlite:
+            with op.batch_alter_table("attendance") as batch_op:
+                batch_op.drop_constraint("uq_attendance_student_class_date", type_="unique")
+        else:
+            op.drop_constraint(
+                "uq_attendance_student_class_date", "attendance", type_="unique"
+            )
 
     # ── marks ─────────────────────────────────────────────────────────────
     if _constraint_exists("marks", "uq_mark_student_subject_exam"):
-        op.drop_constraint(
-            "uq_mark_student_subject_exam", "marks", type_="unique"
-        )
+        if is_sqlite:
+            with op.batch_alter_table("marks") as batch_op:
+                batch_op.drop_constraint("uq_mark_student_subject_exam", type_="unique")
+        else:
+            op.drop_constraint(
+                "uq_mark_student_subject_exam", "marks", type_="unique"
+            )

@@ -60,15 +60,26 @@ def upgrade() -> None:
         )
 
     if _table_exists("fee_payments"):
+        is_sqlite = op.get_bind().dialect.name == "sqlite"
         if not _column_exists("fee_payments", "online_order_id"):
-            op.add_column("fee_payments", sa.Column("online_order_id", sa.Integer(), nullable=True))
-            op.create_foreign_key(
-                "fk_fee_payments_online_order_id",
-                "fee_payments",
-                "online_payment_orders",
-                ["online_order_id"],
-                ["id"],
-            )
+            if is_sqlite:
+                with op.batch_alter_table("fee_payments") as batch_op:
+                    batch_op.add_column(sa.Column("online_order_id", sa.Integer(), nullable=True))
+                    batch_op.create_foreign_key(
+                        "fk_fee_payments_online_order_id",
+                        "online_payment_orders",
+                        ["online_order_id"],
+                        ["id"],
+                    )
+            else:
+                op.add_column("fee_payments", sa.Column("online_order_id", sa.Integer(), nullable=True))
+                op.create_foreign_key(
+                    "fk_fee_payments_online_order_id",
+                    "fee_payments",
+                    "online_payment_orders",
+                    ["online_order_id"],
+                    ["id"],
+                )
             op.create_index(
                 "ix_fee_payments_online_order_id",
                 "fee_payments",
@@ -81,12 +92,18 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     if _table_exists("fee_payments"):
+        is_sqlite = op.get_bind().dialect.name == "sqlite"
         if _column_exists("fee_payments", "notes"):
             op.drop_column("fee_payments", "notes")
         if _column_exists("fee_payments", "online_order_id"):
             op.drop_index("ix_fee_payments_online_order_id", table_name="fee_payments")
-            op.drop_constraint("fk_fee_payments_online_order_id", "fee_payments", type_="foreignkey")
-            op.drop_column("fee_payments", "online_order_id")
+            if is_sqlite:
+                with op.batch_alter_table("fee_payments") as batch_op:
+                    batch_op.drop_constraint("fk_fee_payments_online_order_id", type_="foreignkey")
+                    batch_op.drop_column("online_order_id")
+            else:
+                op.drop_constraint("fk_fee_payments_online_order_id", "fee_payments", type_="foreignkey")
+                op.drop_column("fee_payments", "online_order_id")
     if _table_exists("online_payment_orders"):
         op.drop_index("ix_online_payment_orders_status", table_name="online_payment_orders")
         op.drop_index("ix_online_payment_orders_student_fee_id", table_name="online_payment_orders")

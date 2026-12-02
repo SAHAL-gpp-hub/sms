@@ -57,14 +57,22 @@ def _column_exists(table: str, column: str) -> bool:
 
 def _index_exists(index: str) -> bool:
     conn = op.get_bind()
-    result = conn.execute(
-        text("SELECT 1 FROM pg_indexes WHERE indexname = :n"), {"n": index}
-    ).fetchone()
-    return result is not None
+    if conn.dialect.name == "postgresql":
+        result = conn.execute(
+            text("SELECT 1 FROM pg_indexes WHERE indexname = :n"), {"n": index}
+        ).fetchone()
+        return result is not None
+    insp = inspect(conn)
+    for tbl in insp.get_table_names():
+        if any(i.get("name") == index for i in insp.get_indexes(tbl)):
+            return True
+    return False
 
 
 def _enum_exists(enum_name: str) -> bool:
     conn = op.get_bind()
+    if conn.dialect.name != "postgresql":
+        return True
     result = conn.execute(
         text("SELECT 1 FROM pg_type WHERE typname = :n"), {"n": enum_name}
     ).fetchone()
@@ -74,11 +82,13 @@ def _enum_exists(enum_name: str) -> bool:
 # ── upgrade ───────────────────────────────────────────────────────────────────
 
 def upgrade() -> None:
+    conn = op.get_bind()
+    is_pg = conn.dialect.name == "postgresql"
 
     # ── 1. academic_years.status ─────────────────────────────────────────────
-    if not _enum_exists("yearsstatusenum"):
+    if is_pg and not _enum_exists("yearsstatusenum"):
         op.execute(text("CREATE TYPE yearsstatusenum AS ENUM ('draft', 'active', 'closed')"))
-    if not _enum_exists("auditoperationenum"):
+    if is_pg and not _enum_exists("auditoperationenum"):
         op.execute(text(
             "CREATE TYPE auditoperationenum AS ENUM "
             "('bulk_promote','undo_promote','new_year','activate_year','close_year',"
@@ -97,7 +107,8 @@ def upgrade() -> None:
                 ),
             )
             # Back-fill: current year → active, others → closed
-            op.execute(text(
+            if is_pg:
+                op.execute(text(
                     """
                         UPDATE academic_years
                         SET status = CASE
@@ -105,7 +116,17 @@ def upgrade() -> None:
                             ELSE 'closed'::yearsstatusenum
                         END
                     """
-))
+                ))
+            else:
+                op.execute(text(
+                    """
+                        UPDATE academic_years
+                        SET status = CASE
+                            WHEN is_current THEN 'active'
+                            ELSE 'closed'
+                        END
+                    """
+                ))
 
         if not _column_exists("academic_years", "is_upcoming"):
             op.add_column(
@@ -152,17 +173,20 @@ def upgrade() -> None:
 
         # Extend StudentStatusEnum with new values
         # PostgreSQL requires ALTER TYPE ... ADD VALUE outside transactions for enums
-        conn = op.get_bind()
-        existing_vals = {
-            row[0] for row in conn.execute(
-                text("SELECT enumlabel FROM pg_enum JOIN pg_type ON pg_enum.enumtypid = pg_type.oid WHERE pg_type.typname = 'studentstatusenum'")
-            )
-        }
-        for val in ("Alumni", "On_Hold", "Detained", "Provisional"):
-            if val not in existing_vals:
-                conn.execute(text(f"ALTER TYPE studentstatusenum ADD VALUE IF NOT EXISTS '{val}'"))
-        op.execute(text("UPDATE students SET status='TC_Issued' WHERE status::text='TC Issued'"))
-        op.execute(text("UPDATE students SET status='Passed_Out' WHERE status::text='Passed Out'"))
+        if is_pg:
+            existing_vals = {
+                row[0] for row in conn.execute(
+                    text("SELECT enumlabel FROM pg_enum JOIN pg_type ON pg_enum.enumtypid = pg_type.oid WHERE pg_type.typname = 'studentstatusenum'")
+                )
+            }
+            for val in ("Alumni", "On_Hold", "Detained", "Provisional"):
+                if val not in existing_vals:
+                    conn.execute(text(f"ALTER TYPE studentstatusenum ADD VALUE IF NOT EXISTS '{val}'"))
+            op.execute(text("UPDATE students SET status='TC_Issued' WHERE status::text='TC Issued'"))
+            op.execute(text("UPDATE students SET status='Passed_Out' WHERE status::text='Passed Out'"))
+        else:
+            op.execute(text("UPDATE students SET status='TC_Issued' WHERE status='TC Issued'"))
+            op.execute(text("UPDATE students SET status='Passed_Out' WHERE status='Passed Out'"))
 
     # ── 6. marks.locked_at ───────────────────────────────────────────────────
     if _table_exists("marks"):
@@ -185,18 +209,29 @@ def upgrade() -> None:
                 ),
             )
         if not _column_exists("student_fees", "source_invoice_id"):
-            op.add_column(
-                "student_fees",
-                sa.Column("source_invoice_id", sa.Integer(), nullable=True),
-            )
-            op.create_foreign_key(
-                "fk_student_fees_source_invoice_id",
-                "student_fees",
-                "student_fees",
-                ["source_invoice_id"],
-                ["id"],
-                ondelete="SET NULL",
-            )
+            if is_pg:
+                op.add_column(
+                    "student_fees",
+                    sa.Column("source_invoice_id", sa.Integer(), nullable=True),
+                )
+                op.create_foreign_key(
+                    "fk_student_fees_source_invoice_id",
+                    "student_fees",
+                    "student_fees",
+                    ["source_invoice_id"],
+                    ["id"],
+                    ondelete="SET NULL",
+                )
+            else:
+                with op.batch_alter_table("student_fees") as batch_op:
+                    batch_op.add_column(sa.Column("source_invoice_id", sa.Integer(), nullable=True))
+                    batch_op.create_foreign_key(
+                        "fk_student_fees_source_invoice_id",
+                        "student_fees",
+                        ["source_invoice_id"],
+                        ["id"],
+                        ondelete="SET NULL",
+                    )
 
     # ── 8. enrollments table ──────────────────────────────────────────────────
     # This is the most critical missing piece. It is the year-scoped node that
@@ -279,15 +314,20 @@ def upgrade() -> None:
 
     # ── 11. audit_logs table ──────────────────────────────────────────────────
     if not _table_exists("audit_logs"):
-        op.create_table(
-            "audit_logs",
-            sa.Column("id",           sa.Integer(), primary_key=True),
-            sa.Column("operation",    postgresql.ENUM(
+        op_col_type = (
+            postgresql.ENUM(
                 "bulk_promote", "undo_promote", "new_year", "activate_year", "close_year",
                 "lock_marks", "issue_tc", "clone_subjects", "clone_fees",
                 name="auditoperationenum",
                 create_type=False,
-            ), nullable=False),
+            )
+            if is_pg
+            else sa.String(40)
+        )
+        op.create_table(
+            "audit_logs",
+            sa.Column("id",           sa.Integer(), primary_key=True),
+            sa.Column("operation",    op_col_type, nullable=False),
                                       # bulk_promote / new_year / issue_tc / lock_marks / undo_promote
             sa.Column("performed_by", sa.Integer(), sa.ForeignKey("users.id"), nullable=True),
             sa.Column("academic_year_id", sa.Integer(), nullable=True),
@@ -310,8 +350,9 @@ def upgrade() -> None:
             sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         )
 
-    op.execute(text("CREATE SEQUENCE IF NOT EXISTS receipt_number_seq"))
-    op.execute(text("CREATE SEQUENCE IF NOT EXISTS tc_number_seq"))
+    if is_pg:
+        op.execute(text("CREATE SEQUENCE IF NOT EXISTS receipt_number_seq"))
+        op.execute(text("CREATE SEQUENCE IF NOT EXISTS tc_number_seq"))
 
     if not _table_exists("transfer_certificates"):
         op.create_table(
@@ -355,9 +396,9 @@ def upgrade() -> None:
                 s.id,
                 s.academic_year_id,
                 s.class_id,
-                s.roll_number::text,
-                s.roll_number::text,
-                CASE s.status::text
+                CAST(s.roll_number AS TEXT),
+                CAST(s.roll_number AS TEXT),
+                CASE CAST(s.status AS TEXT)
                     WHEN 'Active'     THEN 'active'
                     WHEN 'TC_Issued'  THEN 'transferred'
                     WHEN 'Left'       THEN 'dropped'
@@ -375,12 +416,14 @@ def upgrade() -> None:
 # ── downgrade ─────────────────────────────────────────────────────────────────
 
 def downgrade() -> None:
+    is_pg = op.get_bind().dialect.name == "postgresql"
     # Drop new tables
     for tbl in ("transfer_certificates", "audit_logs", "report_cards", "academic_calendar", "enrollments"):
         if _table_exists(tbl):
             op.drop_table(tbl)
-    op.execute(text("DROP SEQUENCE IF EXISTS receipt_number_seq"))
-    op.execute(text("DROP SEQUENCE IF EXISTS tc_number_seq"))
+    if is_pg:
+        op.execute(text("DROP SEQUENCE IF EXISTS receipt_number_seq"))
+        op.execute(text("DROP SEQUENCE IF EXISTS tc_number_seq"))
 
     # Drop added columns (reverse order)
     col_drops = [
@@ -404,7 +447,7 @@ def downgrade() -> None:
             op.drop_column(tbl, col)
 
     # Drop enum
-    if _enum_exists("yearsstatusenum"):
+    if is_pg and _enum_exists("yearsstatusenum"):
         op.execute(text("DROP TYPE yearsstatusenum"))
-    if _enum_exists("auditoperationenum"):
+    if is_pg and _enum_exists("auditoperationenum"):
         op.execute(text("DROP TYPE auditoperationenum"))

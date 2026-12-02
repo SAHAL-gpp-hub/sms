@@ -41,8 +41,8 @@ def upgrade() -> None:
             sa.Column("is_deleted", sa.Boolean(), nullable=False, server_default="false"),
             sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
             sa.Column("deleted_by", sa.Integer(), sa.ForeignKey("users.id"), nullable=True),
-            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()")),
-            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()")),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
         )
         op.create_index("ix_homework_teacher_id", "homework", ["teacher_id"])
         op.create_index("ix_homework_class_subject_year", "homework", ["class_id", "subject_id", "academic_year_id"])
@@ -61,7 +61,7 @@ def upgrade() -> None:
             sa.Column("file_size", sa.Integer(), nullable=False),
             sa.Column("mime_type", sa.String(length=100), nullable=False),
             sa.Column("scan_status", sa.String(length=20), nullable=False, server_default="pending"),
-            sa.Column("uploaded_at", sa.DateTime(timezone=True), server_default=sa.text("now()")),
+            sa.Column("uploaded_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
         )
         op.create_index("ix_homework_attachments_homework_id", "homework_attachments", ["homework_id"])
 
@@ -72,7 +72,7 @@ def upgrade() -> None:
             sa.Column("homework_id", sa.Integer(), sa.ForeignKey("homework.id"), nullable=False),
             sa.Column("student_id", sa.Integer(), sa.ForeignKey("students.id"), nullable=False),
             sa.Column("completed_by_user_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
-            sa.Column("completed_at", sa.DateTime(timezone=True), server_default=sa.text("now()")),
+            sa.Column("completed_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
             sa.Column("ip_address", sa.String(length=64), nullable=True),
             sa.Column("is_deleted", sa.Boolean(), nullable=False, server_default="false"),
             sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
@@ -91,7 +91,7 @@ def upgrade() -> None:
             sa.Column("action", sa.String(length=30), nullable=False),
             sa.Column("details", sa.JSON(), nullable=True),
             sa.Column("ip_address", sa.String(length=64), nullable=True),
-            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()")),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
         )
         op.create_index("ix_homework_activity_log_homework_created", "homework_activity_log", ["homework_id", "created_at"])
         op.create_index("ix_homework_activity_log_user_id", "homework_activity_log", ["user_id"])

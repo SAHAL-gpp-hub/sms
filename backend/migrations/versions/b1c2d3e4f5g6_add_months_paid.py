@@ -56,23 +56,32 @@ def upgrade() -> None:
     # is still 0 (e.g. legacy custom-amount payments with no plan set). Mark fully paid.
     op.execute(
         """
-        UPDATE student_fees sf
+        UPDATE student_fees
         SET months_paid = 12
-        WHERE sf.months_paid = 0
-        AND sf.net_amount > 0
+        WHERE months_paid = 0
+        AND net_amount > 0
         AND (
             SELECT COALESCE(SUM(fp.amount_paid), 0)
             FROM fee_payments fp
-            WHERE fp.student_fee_id = sf.id
-        ) >= sf.net_amount
+            WHERE fp.student_fee_id = student_fees.id
+        ) >= student_fees.net_amount
         """
     )
 
     # Step 4: Drop old columns
-    if _column_exists("student_fees", "installment_plan"):
-        op.drop_column("student_fees", "installment_plan")
-    if _column_exists("student_fees", "installments_paid"):
-        op.drop_column("student_fees", "installments_paid")
+    bind = op.get_bind()
+    cols_to_drop = [
+        col for col in ("installment_plan", "installments_paid")
+        if _column_exists("student_fees", col)
+    ]
+    if cols_to_drop:
+        if bind.dialect.name == "sqlite":
+            with op.batch_alter_table("student_fees") as batch_op:
+                for col in cols_to_drop:
+                    batch_op.drop_column(col)
+        else:
+            for col in cols_to_drop:
+                op.drop_column("student_fees", col)
 
 
 def downgrade() -> None:

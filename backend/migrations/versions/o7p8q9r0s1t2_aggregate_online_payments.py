@@ -30,21 +30,40 @@ def _index_exists(table: str, name: str) -> bool:
 
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    is_sqlite = bind.dialect.name == "sqlite"
     if not _column_exists("online_payment_orders", "student_id"):
-        op.add_column("online_payment_orders", sa.Column("student_id", sa.Integer(), nullable=True))
-        op.create_foreign_key(
-            "fk_online_payment_orders_student_id",
-            "online_payment_orders",
-            "students",
-            ["student_id"],
-            ["id"],
-        )
+        if is_sqlite:
+            with op.batch_alter_table("online_payment_orders") as batch_op:
+                batch_op.add_column(sa.Column("student_id", sa.Integer(), nullable=True))
+                batch_op.create_foreign_key(
+                    "fk_online_payment_orders_student_id",
+                    "students",
+                    ["student_id"],
+                    ["id"],
+                )
+        else:
+            op.add_column("online_payment_orders", sa.Column("student_id", sa.Integer(), nullable=True))
+            op.create_foreign_key(
+                "fk_online_payment_orders_student_id",
+                "online_payment_orders",
+                "students",
+                ["student_id"],
+                ["id"],
+            )
     if not _column_exists("online_payment_orders", "scope"):
-        op.add_column(
-            "online_payment_orders",
-            sa.Column("scope", sa.String(length=30), nullable=False, server_default="single_fee"),
-        )
-        op.alter_column("online_payment_orders", "scope", server_default=None)
+        if is_sqlite:
+            with op.batch_alter_table("online_payment_orders") as batch_op:
+                batch_op.add_column(
+                    sa.Column("scope", sa.String(length=30), nullable=False, server_default="single_fee"),
+                )
+                batch_op.alter_column("scope", server_default=None)
+        else:
+            op.add_column(
+                "online_payment_orders",
+                sa.Column("scope", sa.String(length=30), nullable=False, server_default="single_fee"),
+            )
+            op.alter_column("online_payment_orders", "scope", server_default=None)
     if not _column_exists("online_payment_orders", "payment_option"):
         op.add_column("online_payment_orders", sa.Column("payment_option", sa.String(length=20), nullable=True))
     if not _index_exists("online_payment_orders", "ix_online_payment_orders_student_id"):

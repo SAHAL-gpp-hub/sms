@@ -29,7 +29,10 @@ def _column_exists(table: str, column: str) -> bool:
 
 
 def _enum_exists(enum_name: str) -> bool:
-    result = op.get_bind().execute(
+    conn = op.get_bind()
+    if conn.dialect.name != "postgresql":
+        return True
+    result = conn.execute(
         text("SELECT 1 FROM pg_type WHERE typname = :name"),
         {"name": enum_name},
     ).fetchone()
@@ -37,6 +40,7 @@ def _enum_exists(enum_name: str) -> bool:
 
 
 def upgrade() -> None:
+    is_pg = op.get_bind().dialect.name == "postgresql"
     if _table_exists("token_blocklist") and not _column_exists("token_blocklist", "expires_at"):
         op.add_column(
             "token_blocklist",
@@ -47,24 +51,29 @@ def upgrade() -> None:
         op.add_column("enrollments", sa.Column("original_roll_number", sa.String(30), nullable=True))
         op.execute(text("UPDATE enrollments SET original_roll_number = roll_number WHERE original_roll_number IS NULL"))
 
-    if not _enum_exists("auditoperationenum"):
+    if is_pg and not _enum_exists("auditoperationenum"):
         op.execute(text(
             "CREATE TYPE auditoperationenum AS ENUM "
             "('bulk_promote','undo_promote','new_year','activate_year','close_year',"
             "'lock_marks','issue_tc','clone_subjects','clone_fees')"
         ))
-    if _table_exists("audit_logs"):
+    if is_pg and _table_exists("audit_logs"):
         op.execute(text(
             "ALTER TABLE audit_logs ALTER COLUMN operation "
             "TYPE auditoperationenum USING operation::auditoperationenum"
         ))
 
     if _table_exists("students"):
-        op.execute(text("UPDATE students SET status='TC_Issued' WHERE status::text='TC Issued'"))
-        op.execute(text("UPDATE students SET status='Passed_Out' WHERE status::text='Passed Out'"))
+        if is_pg:
+            op.execute(text("UPDATE students SET status='TC_Issued' WHERE status::text='TC Issued'"))
+            op.execute(text("UPDATE students SET status='Passed_Out' WHERE status::text='Passed Out'"))
+        else:
+            op.execute(text("UPDATE students SET status='TC_Issued' WHERE status='TC Issued'"))
+            op.execute(text("UPDATE students SET status='Passed_Out' WHERE status='Passed Out'"))
 
-    op.execute(text("CREATE SEQUENCE IF NOT EXISTS receipt_number_seq"))
-    op.execute(text("CREATE SEQUENCE IF NOT EXISTS tc_number_seq"))
+    if is_pg:
+        op.execute(text("CREATE SEQUENCE IF NOT EXISTS receipt_number_seq"))
+        op.execute(text("CREATE SEQUENCE IF NOT EXISTS tc_number_seq"))
 
     if not _table_exists("transfer_certificates"):
         op.create_table(
@@ -81,10 +90,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    is_pg = op.get_bind().dialect.name == "postgresql"
     if _table_exists("transfer_certificates"):
         op.drop_table("transfer_certificates")
-    op.execute(text("DROP SEQUENCE IF EXISTS receipt_number_seq"))
-    op.execute(text("DROP SEQUENCE IF EXISTS tc_number_seq"))
+    if is_pg:
+        op.execute(text("DROP SEQUENCE IF EXISTS receipt_number_seq"))
+        op.execute(text("DROP SEQUENCE IF EXISTS tc_number_seq"))
     if _table_exists("enrollments") and _column_exists("enrollments", "original_roll_number"):
         op.drop_column("enrollments", "original_roll_number")
     if _table_exists("token_blocklist") and _column_exists("token_blocklist", "expires_at"):

@@ -40,13 +40,7 @@ depends_on: Union[str, Sequence[str], None] = None
 def _index_exists(table: str, name: str) -> bool:
     """Check if an index already exists (safe across dialects)."""
     conn = op.get_bind()
-    result = conn.execute(
-        sa.text(
-            "SELECT 1 FROM pg_indexes WHERE tablename = :t AND indexname = :n"
-        ),
-        {"t": table, "n": name},
-    ).first()
-    return result is not None
+    return any(idx.get("name") == name for idx in sa.inspect(conn).get_indexes(table))
 
 
 def upgrade() -> None:

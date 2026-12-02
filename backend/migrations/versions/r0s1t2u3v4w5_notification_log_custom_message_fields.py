@@ -34,15 +34,27 @@ def upgrade() -> None:
         return
 
     columns = {
-        "sender_user_id": sa.Column("sender_user_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=True),
+        "sender_user_id": sa.Column(
+            "sender_user_id",
+            sa.Integer(),
+            sa.ForeignKey("users.id", name="fk_notification_log_sender_user_id"),
+            nullable=True,
+        ),
         "sender_name": sa.Column("sender_name", sa.String(100), nullable=True),
         "recipients": sa.Column("recipients", sa.JSON(), nullable=True),
         "sent_count": sa.Column("sent_count", sa.Integer(), nullable=True),
         "failed_count": sa.Column("failed_count", sa.Integer(), nullable=True),
     }
-    for name, column in columns.items():
-        if not _column_exists("notification_log", name):
-            op.add_column("notification_log", column)
+    missing = {name: col for name, col in columns.items() if not _column_exists("notification_log", name)}
+    if missing:
+        if op.get_bind().dialect.name == "sqlite":
+            conv = {"fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s"}
+            with op.batch_alter_table("notification_log", naming_convention=conv) as batch_op:
+                for col in missing.values():
+                    batch_op.add_column(col)
+        else:
+            for col in missing.values():
+                op.add_column("notification_log", col)
 
     if not _index_exists("notification_log", "ix_notification_log_sender_user_id"):
         op.create_index("ix_notification_log_sender_user_id", "notification_log", ["sender_user_id"])

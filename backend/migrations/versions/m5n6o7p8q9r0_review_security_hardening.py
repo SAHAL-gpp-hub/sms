@@ -38,47 +38,99 @@ def _table_exists(table: str) -> bool:
 
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    is_sqlite = bind.dialect.name == "sqlite"
     if _column_exists("students", "contact"):
-        op.alter_column(
-            "students",
-            "contact",
-            existing_type=sa.String(length=10),
-            type_=sa.String(length=20),
-            existing_nullable=False,
-        )
+        if is_sqlite:
+            with op.batch_alter_table("students") as batch_op:
+                batch_op.alter_column(
+                    "contact",
+                    existing_type=sa.String(length=10),
+                    type_=sa.String(length=20),
+                    existing_nullable=False,
+                )
+        else:
+            op.alter_column(
+                "students",
+                "contact",
+                existing_type=sa.String(length=10),
+                type_=sa.String(length=20),
+                existing_nullable=False,
+            )
 
     if not _constraint_exists("fee_structures", "uq_fee_structure_class_head_year"):
-        op.execute(text(
-            """
-            WITH duplicates AS (
-                SELECT id,
-                       MIN(id) OVER (
-                           PARTITION BY class_id, fee_head_id, academic_year_id
-                       ) AS keep_id
-                FROM fee_structures
+        if is_sqlite:
+            op.execute(text(
+                """
+                UPDATE student_fees
+                SET fee_structure_id = (
+                    SELECT MIN(kept.id)
+                    FROM fee_structures fs_cur
+                    JOIN fee_structures kept
+                      ON COALESCE(kept.class_id, -1) = COALESCE(fs_cur.class_id, -1)
+                     AND COALESCE(kept.fee_head_id, -1) = COALESCE(fs_cur.fee_head_id, -1)
+                     AND COALESCE(kept.academic_year_id, -1) = COALESCE(fs_cur.academic_year_id, -1)
+                    WHERE fs_cur.id = student_fees.fee_structure_id
+                )
+                WHERE EXISTS (
+                    SELECT 1
+                    FROM fee_structures fs_cur
+                    JOIN fee_structures kept
+                      ON COALESCE(kept.class_id, -1) = COALESCE(fs_cur.class_id, -1)
+                     AND COALESCE(kept.fee_head_id, -1) = COALESCE(fs_cur.fee_head_id, -1)
+                     AND COALESCE(kept.academic_year_id, -1) = COALESCE(fs_cur.academic_year_id, -1)
+                    WHERE fs_cur.id = student_fees.fee_structure_id
+                      AND kept.id < fs_cur.id
+                )
+                """
+            ))
+            op.execute(text(
+                """
+                DELETE FROM fee_structures
+                WHERE id NOT IN (
+                    SELECT MIN(id)
+                    FROM fee_structures
+                    GROUP BY class_id, fee_head_id, academic_year_id
+                )
+                """
+            ))
+            with op.batch_alter_table("fee_structures") as batch_op:
+                batch_op.create_unique_constraint(
+                    "uq_fee_structure_class_head_year",
+                    ["class_id", "fee_head_id", "academic_year_id"],
+                )
+        else:
+            op.execute(text(
+                """
+                WITH duplicates AS (
+                    SELECT id,
+                           MIN(id) OVER (
+                               PARTITION BY class_id, fee_head_id, academic_year_id
+                           ) AS keep_id
+                    FROM fee_structures
+                )
+                UPDATE student_fees sf
+                SET fee_structure_id = duplicates.keep_id
+                FROM duplicates
+                WHERE sf.fee_structure_id = duplicates.id
+                  AND duplicates.id <> duplicates.keep_id
+                """
+            ))
+            op.execute(text(
+                """
+                DELETE FROM fee_structures fs
+                USING fee_structures kept
+                WHERE fs.id > kept.id
+                  AND fs.class_id IS NOT DISTINCT FROM kept.class_id
+                  AND fs.fee_head_id IS NOT DISTINCT FROM kept.fee_head_id
+                  AND fs.academic_year_id IS NOT DISTINCT FROM kept.academic_year_id
+                """
+            ))
+            op.create_unique_constraint(
+                "uq_fee_structure_class_head_year",
+                "fee_structures",
+                ["class_id", "fee_head_id", "academic_year_id"],
             )
-            UPDATE student_fees sf
-            SET fee_structure_id = duplicates.keep_id
-            FROM duplicates
-            WHERE sf.fee_structure_id = duplicates.id
-              AND duplicates.id <> duplicates.keep_id
-            """
-        ))
-        op.execute(text(
-            """
-            DELETE FROM fee_structures fs
-            USING fee_structures kept
-            WHERE fs.id > kept.id
-              AND fs.class_id IS NOT DISTINCT FROM kept.class_id
-              AND fs.fee_head_id IS NOT DISTINCT FROM kept.fee_head_id
-              AND fs.academic_year_id IS NOT DISTINCT FROM kept.academic_year_id
-            """
-        ))
-        op.create_unique_constraint(
-            "uq_fee_structure_class_head_year",
-            "fee_structures",
-            ["class_id", "fee_head_id", "academic_year_id"],
-        )
 
     if not _table_exists("operation_jobs"):
         op.create_table(
@@ -172,13 +224,27 @@ def downgrade() -> None:
         op.drop_table("profile_correction_requests")
     if _table_exists("operation_jobs"):
         op.drop_table("operation_jobs")
+    is_sqlite = op.get_bind().dialect.name == "sqlite"
     if _constraint_exists("fee_structures", "uq_fee_structure_class_head_year"):
-        op.drop_constraint("uq_fee_structure_class_head_year", "fee_structures", type_="unique")
+        if is_sqlite:
+            with op.batch_alter_table("fee_structures") as batch_op:
+                batch_op.drop_constraint("uq_fee_structure_class_head_year", type_="unique")
+        else:
+            op.drop_constraint("uq_fee_structure_class_head_year", "fee_structures", type_="unique")
     if _column_exists("students", "contact"):
-        op.alter_column(
-            "students",
-            "contact",
-            existing_type=sa.String(length=20),
-            type_=sa.String(length=10),
-            existing_nullable=False,
-        )
+        if is_sqlite:
+            with op.batch_alter_table("students") as batch_op:
+                batch_op.alter_column(
+                    "contact",
+                    existing_type=sa.String(length=20),
+                    type_=sa.String(length=10),
+                    existing_nullable=False,
+                )
+        else:
+            op.alter_column(
+                "students",
+                "contact",
+                existing_type=sa.String(length=20),
+                type_=sa.String(length=10),
+                existing_nullable=False,
+            )

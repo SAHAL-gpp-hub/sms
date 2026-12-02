@@ -52,45 +52,78 @@ def upgrade() -> None:
 
     # Step 2: migrate data — copy last 4 chars of any existing aadhar value
     if "students" in tables and _column_exists("students", "aadhar"):
-        op.execute(
-            """
-            UPDATE students
-            SET aadhar_last4 = RIGHT(aadhar, 4)
-            WHERE aadhar IS NOT NULL
-              AND aadhar_last4 IS NULL
-            """
-        )
+        bind = op.get_bind()
+        if bind.dialect.name == "sqlite":
+            op.execute(
+                """
+                UPDATE students
+                SET aadhar_last4 = substr(aadhar, max(1, length(aadhar) - 3))
+                WHERE aadhar IS NOT NULL
+                  AND aadhar_last4 IS NULL
+                """
+            )
+        else:
+            op.execute(
+                """
+                UPDATE students
+                SET aadhar_last4 = RIGHT(aadhar, 4)
+                WHERE aadhar IS NOT NULL
+                  AND aadhar_last4 IS NULL
+                """
+            )
         # Step 3: drop the old column
-        op.drop_column("students", "aadhar")
+        if bind.dialect.name == "sqlite":
+            with op.batch_alter_table("students") as batch_op:
+                batch_op.drop_column("aadhar")
+        else:
+            op.drop_column("students", "aadhar")
 
     # ── student_fees: add academic_year_id ───────────────────────────────
     # This is the critical missing column — fee_service.py writes and filters
     # by this column; without it every /fees/assign call crashed with
     # AttributeError: type object 'StudentFee' has no attribute 'academic_year_id'
     if "student_fees" in tables and not _column_exists("student_fees", "academic_year_id"):
-        op.add_column(
-            "student_fees",
-            sa.Column("academic_year_id", sa.Integer(), nullable=True),
-        )
-        op.create_foreign_key(
-            "fk_student_fees_academic_year_id",
-            "student_fees",
-            "academic_years",
-            ["academic_year_id"],
-            ["id"],
-            ondelete="SET NULL",
-        )
+        bind = op.get_bind()
+        if bind.dialect.name == "sqlite":
+            with op.batch_alter_table("student_fees") as batch_op:
+                batch_op.add_column(sa.Column("academic_year_id", sa.Integer(), nullable=True))
+                batch_op.create_foreign_key(
+                    "fk_student_fees_academic_year_id",
+                    "academic_years",
+                    ["academic_year_id"],
+                    ["id"],
+                    ondelete="SET NULL",
+                )
+        else:
+            op.add_column(
+                "student_fees",
+                sa.Column("academic_year_id", sa.Integer(), nullable=True),
+            )
+            op.create_foreign_key(
+                "fk_student_fees_academic_year_id",
+                "student_fees",
+                "academic_years",
+                ["academic_year_id"],
+                ["id"],
+                ondelete="SET NULL",
+            )
 
 
 def downgrade() -> None:
+    bind = op.get_bind()
     # Reverse: drop academic_year_id from student_fees
     if _column_exists("student_fees", "academic_year_id"):
-        op.drop_constraint(
-            "fk_student_fees_academic_year_id",
-            "student_fees",
-            type_="foreignkey",
-        )
-        op.drop_column("student_fees", "academic_year_id")
+        if bind.dialect.name == "sqlite":
+            with op.batch_alter_table("student_fees") as batch_op:
+                batch_op.drop_constraint("fk_student_fees_academic_year_id", type_="foreignkey")
+                batch_op.drop_column("academic_year_id")
+        else:
+            op.drop_constraint(
+                "fk_student_fees_academic_year_id",
+                "student_fees",
+                type_="foreignkey",
+            )
+            op.drop_column("student_fees", "academic_year_id")
 
     # Reverse: restore aadhar column (data is lost — last4 only)
     if not _column_exists("students", "aadhar"):

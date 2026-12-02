@@ -48,10 +48,17 @@ def upgrade() -> None:
     # 4. Make student_email and student_user_id columns NULLABLE on students table
     if "students" in tables:
         columns = [c["name"] for c in inspector.get_columns("students")]
-        if "student_email" in columns:
-            op.alter_column("students", "student_email", existing_type=sa.String(100), nullable=True)
-        if "student_user_id" in columns:
-            op.alter_column("students", "student_user_id", existing_type=sa.Integer(), nullable=True)
+        if conn.dialect.name == "sqlite":
+            with op.batch_alter_table("students") as batch_op:
+                if "student_email" in columns:
+                    batch_op.alter_column("student_email", existing_type=sa.String(100), nullable=True)
+                if "student_user_id" in columns:
+                    batch_op.alter_column("student_user_id", existing_type=sa.Integer(), nullable=True)
+        else:
+            if "student_email" in columns:
+                op.alter_column("students", "student_email", existing_type=sa.String(100), nullable=True)
+            if "student_user_id" in columns:
+                op.alter_column("students", "student_user_id", existing_type=sa.Integer(), nullable=True)
 
 
 def downgrade() -> None:

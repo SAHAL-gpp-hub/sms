@@ -25,16 +25,12 @@ def upgrade() -> None:
         sa.Column("address", sa.Text(), nullable=True),
         sa.Column("phone", sa.Text(), nullable=True),
         sa.Column("gseb_affiliation_no", sa.Text(), nullable=True),
-        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.text("true")),
+        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=True, server_default=sa.func.now()),
     )
-    op.execute(
-        """
-        INSERT INTO branches (id, name)
-        VALUES (1, 'Iqra English Medium School — Main Campus')
-        ON CONFLICT (id) DO NOTHING
-        """
-    )
+    bind = op.get_bind()
+    if not bind.execute(sa.text("SELECT id FROM branches WHERE id = 1")).fetchone():
+        op.execute("INSERT INTO branches (id, name) VALUES (1, 'Main Campus')")
 
     op.add_column("academic_years", sa.Column("branch_id", sa.Integer(), nullable=True))
     op.add_column("classes", sa.Column("branch_id", sa.Integer(), nullable=True))
@@ -46,10 +42,20 @@ def upgrade() -> None:
     op.create_index("ix_students_branch_id", "students", ["branch_id"], unique=False)
     op.create_index("ix_users_branch_id", "users", ["branch_id"], unique=False)
 
-    op.create_foreign_key("fk_academic_years_branch_id", "academic_years", "branches", ["branch_id"], ["id"])
-    op.create_foreign_key("fk_classes_branch_id", "classes", "branches", ["branch_id"], ["id"])
-    op.create_foreign_key("fk_students_branch_id", "students", "branches", ["branch_id"], ["id"])
-    op.create_foreign_key("fk_users_branch_id", "users", "branches", ["branch_id"], ["id"])
+    if bind.dialect.name == "sqlite":
+        for tbl, fk_name in (
+            ("academic_years", "fk_academic_years_branch_id"),
+            ("classes", "fk_classes_branch_id"),
+            ("students", "fk_students_branch_id"),
+            ("users", "fk_users_branch_id"),
+        ):
+            with op.batch_alter_table(tbl) as batch_op:
+                batch_op.create_foreign_key(fk_name, "branches", ["branch_id"], ["id"])
+    else:
+        op.create_foreign_key("fk_academic_years_branch_id", "academic_years", "branches", ["branch_id"], ["id"])
+        op.create_foreign_key("fk_classes_branch_id", "classes", "branches", ["branch_id"], ["id"])
+        op.create_foreign_key("fk_students_branch_id", "students", "branches", ["branch_id"], ["id"])
+        op.create_foreign_key("fk_users_branch_id", "users", "branches", ["branch_id"], ["id"])
 
     op.execute("CREATE INDEX IF NOT EXISTS idx_attendance_class_date ON attendance(class_id, date)")
     op.execute("CREATE INDEX IF NOT EXISTS idx_marks_exam_student ON marks(exam_id, student_id)")
@@ -65,10 +71,20 @@ def downgrade() -> None:
     op.execute("DROP INDEX IF EXISTS idx_marks_exam_student")
     op.execute("DROP INDEX IF EXISTS idx_attendance_class_date")
 
-    op.drop_constraint("fk_users_branch_id", "users", type_="foreignkey")
-    op.drop_constraint("fk_students_branch_id", "students", type_="foreignkey")
-    op.drop_constraint("fk_classes_branch_id", "classes", type_="foreignkey")
-    op.drop_constraint("fk_academic_years_branch_id", "academic_years", type_="foreignkey")
+    if op.get_bind().dialect.name == "sqlite":
+        for tbl, fk_name in (
+            ("users", "fk_users_branch_id"),
+            ("students", "fk_students_branch_id"),
+            ("classes", "fk_classes_branch_id"),
+            ("academic_years", "fk_academic_years_branch_id"),
+        ):
+            with op.batch_alter_table(tbl) as batch_op:
+                batch_op.drop_constraint(fk_name, type_="foreignkey")
+    else:
+        op.drop_constraint("fk_users_branch_id", "users", type_="foreignkey")
+        op.drop_constraint("fk_students_branch_id", "students", type_="foreignkey")
+        op.drop_constraint("fk_classes_branch_id", "classes", type_="foreignkey")
+        op.drop_constraint("fk_academic_years_branch_id", "academic_years", type_="foreignkey")
 
     op.drop_index("ix_users_branch_id", table_name="users")
     op.drop_index("ix_students_branch_id", table_name="students")

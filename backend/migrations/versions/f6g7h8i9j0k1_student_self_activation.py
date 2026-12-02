@@ -76,7 +76,11 @@ def upgrade() -> None:
                 op.add_column("students", column)
 
         if not _unique_exists("students", "uq_students_student_user_id"):
-            op.create_unique_constraint("uq_students_student_user_id", "students", ["student_user_id"])
+            if op.get_bind().dialect.name == "sqlite":
+                with op.batch_alter_table("students") as batch_op:
+                    batch_op.create_unique_constraint("uq_students_student_user_id", ["student_user_id"])
+            else:
+                op.create_unique_constraint("uq_students_student_user_id", "students", ["student_user_id"])
         if not _index_exists("students", "ix_students_student_email"):
             op.create_index("ix_students_student_email", "students", ["student_email"], unique=True)
         if not _index_exists("students", "ix_students_guardian_email"):
@@ -162,7 +166,11 @@ def downgrade() -> None:
         if _index_exists("students", "ix_students_student_email"):
             op.drop_index("ix_students_student_email", table_name="students")
         if _unique_exists("students", "uq_students_student_user_id"):
-            op.drop_constraint("uq_students_student_user_id", "students", type_="unique")
+            if op.get_bind().dialect.name == "sqlite":
+                with op.batch_alter_table("students") as batch_op:
+                    batch_op.drop_constraint("uq_students_student_user_id", type_="unique")
+            else:
+                op.drop_constraint("uq_students_student_user_id", "students", type_="unique")
         for column_name in ("guardian_phone", "guardian_email", "student_phone", "student_email"):
             if _column_exists("students", column_name):
                 op.drop_column("students", column_name)
