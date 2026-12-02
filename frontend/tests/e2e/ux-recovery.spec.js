@@ -26,7 +26,7 @@ test.describe('UX recovery public flows', () => {
   test('login is role-neutral and exposes activation path', async ({ page }) => {
     await page.goto('/login')
     await expect(page.getByText(/school portal/i).first()).toBeVisible()
-    await expect(page.getByRole('link', { name: /parent\s*\/\s*student activation/i })).toBeVisible()
+    await expect(page.getByRole('link', { name: /parent\s*\/\s*guardian activation/i })).toBeVisible()
     await expect(page.getByText(/administrator portal/i)).toHaveCount(0)
     await expect(page.getByText(/student portal/i)).toHaveCount(0)
   })

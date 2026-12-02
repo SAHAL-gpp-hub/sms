@@ -141,7 +141,7 @@ def student_marksheet_token(
     exam_id: int = Query(...),
     class_id: int = Query(...),
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("admin", "teacher", "student", "parent")),
+    current_user: CurrentUser = Depends(require_role("admin", "teacher", "parent")),
 ):
     ensure_student_access(db, current_user, student_id)
     if current_user.role == "teacher":
@@ -199,7 +199,7 @@ def result_report_token(
 def fee_receipt_token(
     payment_id: int,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("admin", "student", "parent")),
+    current_user: CurrentUser = Depends(require_role("admin", "parent")),
 ):
     # Consolidate into a single joined query instead of 3 sequential ones.
     row = (

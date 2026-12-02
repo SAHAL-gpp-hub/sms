@@ -32,7 +32,7 @@ def list_students(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("admin", "teacher", "student", "parent")),
+    current_user: CurrentUser = Depends(require_role("admin", "teacher", "parent")),
 ):
     if current_user.role == "teacher":
         if class_id is not None and class_id not in current_user.assigned_class_ids:
@@ -78,7 +78,7 @@ def list_students(
 def get_student(
     student_id: int,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("admin", "teacher", "student", "parent")),
+    current_user: CurrentUser = Depends(require_role("admin", "teacher", "parent")),
 ):
     ensure_student_access(db, current_user, student_id)
     return student_service.get_student(db, student_id)

@@ -9,7 +9,6 @@ import { PageHeader, Field, Skeleton } from '../../components/UI'
 const ROLES = [
   { value: 'admin',   label: 'Admin',   color: '#dc2626', desc: 'Full access to everything' },
   { value: 'teacher', label: 'Teacher', color: '#2563eb', desc: 'Marks, attendance for assigned classes' },
-  { value: 'student', label: 'Student', color: '#16a34a', desc: 'Read-only portal: own data only' },
   { value: 'parent',  label: 'Parent',  color: '#ea580c', desc: 'Read-only portal: linked child data' },
 ]
 
@@ -18,7 +17,7 @@ const EMPTY_FORM = {
   email: '',
   password: '',
   confirm_password: '',
-  role: 'student',
+  role: 'parent',
   is_active: true,
 }
 
@@ -107,14 +106,14 @@ export default function UserForm() {
   }
 
   const selectedRole = ROLES.find(r => r.value === form.role)
-  const availableRoles = isEdit ? ROLES : ROLES.filter(role => ['student', 'parent'].includes(role.value))
+  const availableRoles = isEdit ? ROLES : ROLES.filter(role => role.value === 'parent')
 
   if (initialLoading) {
     return (
       <div style={{ maxWidth: '640px' }}>
         <PageHeader
           title={isEdit ? 'Edit User' : 'Create User'}
-          subtitle={isEdit ? 'Update account details or reset password' : 'Add a student or parent portal account. Use Teacher Registration for teachers.'}
+          subtitle={isEdit ? 'Update account details or reset password' : 'Add a parent portal account. Use Teacher Registration for teachers.'}
           back={() => navigate('/admin/users')}
         />
         <div className="card" style={{ padding: '18px' }}>
@@ -303,7 +302,6 @@ export default function UserForm() {
           {form.role === 'teacher' && (isEdit
             ? 'After creating, assign this teacher to classes from the Assignments tab.'
             : 'Use Teacher Registration to create teacher accounts.')}
-          {form.role === 'student' && 'After creating, link this account to a student record from User Management.'}
           {form.role === 'parent' && 'After creating, link this account to a student record from User Management.'}
           {form.role === 'admin' && 'Admin accounts have full access to all data and settings.'}
         </div>

@@ -56,7 +56,7 @@ class AdminUserUpdate(BaseModel):
     @classmethod
     def validate_role(cls, value: Optional[str]) -> Optional[str]:
         if value is not None and value not in VALID_ROLES:
-            raise ValueError("Role must be admin, teacher, student, or parent")
+            raise ValueError("Role must be admin, teacher, or parent")
         return value
 
 
@@ -265,8 +265,8 @@ class PortalLinkRequest(BaseModel):
     @field_validator("role")
     @classmethod
     def validate_portal_role(cls, value: str) -> str:
-        if value not in {"student", "parent"}:
-            raise ValueError("Role must be student or parent")
+        if value != "parent":
+            raise ValueError("Role must be parent")
         return value
 
 

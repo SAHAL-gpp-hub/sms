@@ -14,7 +14,6 @@ import { useAcademicYear } from '../../contexts/academicYearContext'
 const ROLE_META = {
   admin:   { color: '#dc2626', bg: '#fff1f2', border: '#fecdd3', label: 'Admin' },
   teacher: { color: '#2563eb', bg: '#eff6ff', border: '#bfdbfe', label: 'Teacher' },
-  student: { color: '#16a34a', bg: '#f0fdf4', border: '#bbf7d0', label: 'Student' },
   parent:  { color: '#ea580c', bg: '#fff7ed', border: '#fed7aa', label: 'Parent' },
 }
 
@@ -1127,7 +1126,7 @@ function PortalLinkingTab() {
   const [students, setStudents]       = useState([])
   const [classes, setClasses]         = useState([])
   const [loading, setLoading]         = useState(true)
-  const [form, setForm]               = useState({ user_id: '', student_id: '', role: 'student' })
+  const [form, setForm]               = useState({ user_id: '', student_id: '', role: 'parent' })
   const [linking, setLinking]         = useState(false)
   const [search, setSearch]           = useState('')
   const [studentFilters, setStudentFilters] = useState({ className: '', section: '', status: 'all' })
@@ -1206,7 +1205,7 @@ function PortalLinkingTab() {
     const base = {
       target,
       mode: 'preview',
-      account_types: ['student', 'parent'],
+      account_types: ['parent'],
       ...(selectedYearId ? { academic_year_id: selectedYearId } : {}),
     }
     if (target === 'selected_students') {
@@ -2024,7 +2023,7 @@ export default function UserManagement() {
     <div>
       <PageHeader
         title="User Management"
-        subtitle="Register teachers, manage staff accounts, assign classes, and activate student or parent portal access"
+        subtitle="Register teachers, manage staff accounts, assign classes, and activate parent portal access"
       />
       <div style={{ marginBottom: '16px' }}>
         <TabBar tabs={tabs} active={tab} onChange={setTab} />

@@ -66,7 +66,7 @@ def list_enrollments_endpoint(
 def get_student_enrollment_history(
     student_id: int,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("admin", "teacher", "student", "parent")),
+    current_user: CurrentUser = Depends(require_role("admin", "teacher", "parent")),
 ):
     """
     Returns all enrollments for a student — their full academic history.

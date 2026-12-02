@@ -416,7 +416,7 @@ def get_results(
     class_id:   Optional[int]  = Query(None),
     student_id: Optional[int]  = Query(None),
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("admin", "teacher", "student", "parent")),
+    current_user: CurrentUser = Depends(require_role("admin", "teacher", "parent")),
 ):
     if class_id:
         if current_user.role not in ("admin", "teacher"):

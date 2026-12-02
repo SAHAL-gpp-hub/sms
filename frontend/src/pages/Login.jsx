@@ -95,14 +95,6 @@ const TeacherIcon = () => (
     <path d="M6 30 L30 30M12 26 L12 30M24 26 L24 30" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
   </svg>
 )
-const StudentIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 36 36" fill="none">
-    <path d="M18 6 L32 13 L18 20 L4 13 Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"/>
-    <path d="M10 17 L10 26 C10 26 13 30 18 30 C23 30 26 26 26 26 L26 17" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-    <path d="M32 13 L32 21" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
-    <circle cx="32" cy="23" r="2" fill="currentColor"/>
-  </svg>
-)
 const ParentIcon = () => (
   <svg width="18" height="18" viewBox="0 0 36 36" fill="none">
     <circle cx="12" cy="11" r="4.5" stroke="currentColor" strokeWidth="2"/>
@@ -648,7 +640,7 @@ export default function Login() {
 
             <div className="lr-divider">or</div>
             <div className="lr-secondary">
-              <Link to="/activate-account" className="lr-sec-link"><ActivateSVG />Parent / Student activation</Link>
+              <Link to="/activate-account" className="lr-sec-link"><ActivateSVG />Parent / Guardian activation</Link>
               <Link to="/register" className="lr-sec-link-amber"><SetupSVG />First time setup</Link>
             </div>
             <div className="lr-badge"><ShieldSVG />Secured by 256-bit SSL encryption</div>

@@ -98,7 +98,7 @@ def get_monthly_summary(
     month: int = Query(...),
     student_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("admin", "teacher", "student", "parent")),
+    current_user: CurrentUser = Depends(require_role("admin", "teacher", "parent")),
 ):
     if current_user.role in ("admin", "teacher"):
         ensure_class_access(current_user, class_id)

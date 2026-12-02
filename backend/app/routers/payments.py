@@ -61,7 +61,7 @@ def verify_payment(
 def get_order_status(
     razorpay_order_id: str,
     db: Session = Depends(get_db),
-    user: CurrentUser = Depends(require_role("admin", "parent", "student")),
+    user: CurrentUser = Depends(require_role("admin", "parent")),
 ):
     order = db.query(OnlinePaymentOrder).filter_by(razorpay_order_id=razorpay_order_id).first()
     if not order:
@@ -96,7 +96,7 @@ def get_order_status(
 def get_payment_history(
     student_id: int,
     db: Session = Depends(get_db),
-    user: CurrentUser = Depends(require_role("admin", "parent", "student")),
+    user: CurrentUser = Depends(require_role("admin", "parent")),
 ):
     ensure_student_access(db, user, student_id)
     from datetime import datetime

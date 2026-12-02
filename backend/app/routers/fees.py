@@ -65,7 +65,7 @@ def _invalidate_fee_caches() -> None:
 @router.get("/heads", response_model=list[FeeHeadOut])
 def get_fee_heads(
     db: Session = Depends(get_db),
-    _: CurrentUser = Depends(require_role("admin", "teacher", "student", "parent")),
+    _: CurrentUser = Depends(require_role("admin", "teacher", "parent")),
 ):
     return fee_service.get_fee_heads(db)
 
@@ -100,7 +100,7 @@ def get_fee_structures(
     class_id:         Optional[int] = Query(None),
     academic_year_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
-    _: CurrentUser = Depends(require_role("admin", "teacher", "student", "parent")),
+    _: CurrentUser = Depends(require_role("admin", "teacher", "parent")),
 ):
     return fee_service.get_fee_structures(db, class_id, academic_year_id)
 
@@ -310,7 +310,7 @@ def assign_fees_body(
 def get_ledger(
     student_id: int,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("admin", "student", "parent")),
+    current_user: CurrentUser = Depends(require_role("admin", "parent")),
 ):
     ensure_student_access(db, current_user, student_id)
     ledger = fee_service.get_student_ledger(db, student_id)
@@ -377,7 +377,7 @@ def record_payment(
 def get_payments_query(
     student_id: int = Query(...),
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("admin", "student", "parent")),
+    current_user: CurrentUser = Depends(require_role("admin", "parent")),
 ):
     ensure_student_access(db, current_user, student_id)
     return fee_service.get_payments_by_student(db, student_id)
@@ -387,7 +387,7 @@ def get_payments_query(
 def get_payments(
     student_id: int,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("admin", "student", "parent")),
+    current_user: CurrentUser = Depends(require_role("admin", "parent")),
 ):
     ensure_student_access(db, current_user, student_id)
     return fee_service.get_payments_by_student(db, student_id)
@@ -442,7 +442,7 @@ def get_monthly_collections(
 def get_payment_options(
     student_id: int,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("admin", "student", "parent")),
+    current_user: CurrentUser = Depends(require_role("admin", "parent")),
 ):
     ensure_student_access(db, current_user, student_id)
     return fee_service.get_payment_options(db, student_id)
