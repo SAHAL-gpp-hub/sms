@@ -487,6 +487,89 @@ function SendRegistrationLinkModal({ onClose }) {
   )
 }
 
+function SecondaryAdminModal({ onClose, onCreated }) {
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [reason, setReason] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    if (!name.trim()) { toast.error('Full name is required'); return }
+    if (!email.trim()) { toast.error('Email is required'); return }
+    if (password.length < 8) { toast.error('Password must be at least 8 characters'); return }
+    setSaving(true)
+    try {
+      await adminAPI.createSecondaryAdmin({
+        name: name.trim(),
+        email: email.trim(),
+        password,
+        reason: reason.trim() || undefined,
+      })
+      toast.success(`Secondary admin "${name.trim()}" created`)
+      onCreated()
+    } catch (err) {
+      toast.error(extractError(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+      <div style={{ position: 'absolute', inset: 0, background: 'rgba(15,23,42,0.55)', backdropFilter: 'blur(4px)' }} onClick={() => !saving && onClose()} />
+      <div style={{
+        position: 'relative', background: 'var(--surface-0)', borderRadius: '16px',
+        width: '100%', maxWidth: '460px', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-xl)',
+      }}>
+        <div style={{ padding: '20px 20px 0', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' }}>
+          <div>
+            <h3 style={{ fontSize: '16px', fontWeight: 900, color: 'var(--text-primary)', margin: 0 }}>Create Secondary Admin</h3>
+            <p style={{ fontSize: '13px', color: 'var(--text-secondary)', margin: '4px 0 0' }}>
+              Provision an additional administrator account with audit trail logging.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-tertiary)', padding: '2px', borderRadius: '6px' }}
+            aria-label="Close"
+          >
+            <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} style={{ padding: '20px', display: 'grid', gap: '12px' }}>
+          <div>
+            <label className="label">Full Name *</label>
+            <input className="input" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Vice Principal" required />
+          </div>
+          <div>
+            <label className="label">Email *</label>
+            <input type="email" className="input" value={email} onChange={e => setEmail(e.target.value)} placeholder="vice.principal@school.edu" required />
+          </div>
+          <div>
+            <label className="label">Temporary Password * (min 8 chars)</label>
+            <input type="password" className="input" value={password} onChange={e => setPassword(e.target.value)} minLength={8} placeholder="At least 8 characters" required />
+          </div>
+          <div>
+            <label className="label">Reason / Role Scope</label>
+            <input className="input" value={reason} onChange={e => setReason(e.target.value)} placeholder="e.g. Delegate fee & operations duties" maxLength={255} />
+          </div>
+          <div style={{ display: 'flex', gap: '10px', paddingTop: '6px' }}>
+            <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={saving}>
+              {saving ? 'Creating…' : 'Create Secondary Admin'}
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
 // ════════════════════════════════════════════════════════════════════════════════
 // TAB 1 — Users List
 // ════════════════════════════════════════════════════════════════════════════════
@@ -508,6 +591,7 @@ function UsersTab() {
   const [deactivateTarget, setDeactivateTarget] = useState(null)
   const [deactivating, setDeactivating] = useState(false)
   const [sendRegLinkOpen, setSendRegLinkOpen] = useState(false)
+  const [secondaryAdminOpen, setSecondaryAdminOpen] = useState(false)
 
   const fetchUsers = useCallback(async () => {
     setLoading(true)
@@ -671,6 +755,14 @@ function UsersTab() {
           </svg>
           Send Registration Link
         </button>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          style={{ whiteSpace: 'nowrap' }}
+          onClick={() => setSecondaryAdminOpen(true)}
+        >
+          Add Secondary Admin
+        </button>
         <Link to="/admin/users/new" className="btn btn-primary" style={{ textDecoration: 'none', whiteSpace: 'nowrap' }}>
           <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
@@ -800,6 +892,12 @@ function UsersTab() {
         loading={deactivating}
       />
       {sendRegLinkOpen && <SendRegistrationLinkModal onClose={() => setSendRegLinkOpen(false)} />}
+      {secondaryAdminOpen && (
+        <SecondaryAdminModal
+          onClose={() => setSecondaryAdminOpen(false)}
+          onCreated={() => { setSecondaryAdminOpen(false); fetchUsers() }}
+        />
+      )}
     </div>
   )
 }

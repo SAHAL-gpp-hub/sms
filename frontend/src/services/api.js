@@ -651,7 +651,8 @@ const validIdParam = (studentId) => (
 export const adminAPI = {
   listUsers:     (params) => api.get('/admin/users', { params }),
   getUser:       (id)     => api.get(`/admin/users/${id}`),
-  createUser:    (data)   => api.post('/admin/users', data),
+  createUser:           (data)   => api.post('/admin/users', data),
+  createSecondaryAdmin: (data)   => api.post('/admin/secondary-admins', data),
   updateUser:    (id, data) => api.put(`/admin/users/${id}`, data),
   resetPassword: (id, newPassword) =>
     api.post(`/admin/users/${id}/reset-password`, { new_password: newPassword }),

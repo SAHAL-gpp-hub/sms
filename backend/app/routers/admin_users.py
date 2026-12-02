@@ -45,6 +45,14 @@ class AdminUserCreate(BaseModel):
         return value
 
 
+class SecondaryAdminCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    email: EmailStr
+    password: str = Field(..., min_length=8)
+    branch_id: Optional[int] = None
+    reason: Optional[str] = Field(default=None, max_length=255)
+
+
 class AdminUserUpdate(BaseModel):
     name: Optional[str] = None
     email: Optional[EmailStr] = None
@@ -330,6 +338,57 @@ def create_user(
         background_tasks.add_task(process_pending_notifications_once)
     db.refresh(user)
     return _user_out(db, user, invite_url)
+
+
+@router.post(
+    "/secondary-admins",
+    response_model=AdminUserOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_secondary_admin(
+    data: SecondaryAdminCreate,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Dedicated admin-only workflow to provision a secondary admin with full audit logging."""
+    clean_name = data.name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=422, detail="Name is required")
+    user = User(
+        name=clean_name,
+        email=str(data.email).strip().lower(),
+        password_hash=get_password_hash(data.password),
+        role="admin",
+        is_active=True,
+        branch_id=data.branch_id if data.branch_id is not None else settings.DEFAULT_BRANCH_ID,
+    )
+    db.add(user)
+    try:
+        db.flush()
+        log_data_change(
+            db,
+            user_id=current_user.id,
+            action=DataAuditActionEnum.create,
+            table_name="users",
+            record_id=user.id,
+            old_value=None,
+            new_value={
+                "id": user.id,
+                "name": user.name,
+                "email": user.email,
+                "role": user.role,
+                "is_active": user.is_active,
+                "branch_id": user.branch_id,
+                "created_by_admin_id": current_user.id,
+                "reason": data.reason.strip() if data.reason else None,
+            },
+        )
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="User email already exists") from exc
+    db.refresh(user)
+    return _user_out(db, user)
 
 
 @router.get("/users", response_model=Union[AdminUserPageOut, list[AdminUserOut]])
