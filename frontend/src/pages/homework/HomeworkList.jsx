@@ -429,10 +429,11 @@ export default function HomeworkList() {
       </SectionPanel>
 
       <ConfirmModal
-        isOpen={Boolean(deleteTargetId)}
+        open={Boolean(deleteTargetId)}
         title="Delete Homework"
         message="Are you sure you want to delete this homework assignment? This will soft-delete the assignment."
-        confirmText="Delete"
+        confirmLabel="Delete"
+        loading={deleteMutation.isPending}
         onConfirm={() => deleteMutation.mutate(deleteTargetId)}
         onCancel={() => setDeleteTargetId(null)}
       />
