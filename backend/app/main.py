@@ -414,10 +414,16 @@ async def job_status_socket(websocket: WebSocket, job_id: int, token: str):
         payload = decode_access_token(token)
         if payload.get("purpose") not in (None, "access"):
             raise ValueError("Invalid token purpose")
+        if payload.get("typ") is not None:
+            raise ValueError("Scoped download tokens are not valid for WebSocket auth")
         subject = payload.get("sub")
         if subject is None:
             raise ValueError("Missing token subject")
         user_id = int(subject)
+        token_av = payload.get("av")
+        if token_av is None:
+            raise ValueError("Missing token auth version")
+        parsed_av = int(token_av)
         jti = payload.get("jti")
     except Exception:
         await websocket.close(code=1008)
@@ -434,10 +440,14 @@ async def job_status_socket(websocket: WebSocket, job_id: int, token: str):
             await websocket.close(code=1008)
             return
 
-    # SEC-03 FIX: Validate user and fetch once — avoids per-tick user query (PERF-03).
+    # SEC-03/SEC-08 FIX: Validate user, auth_version, and fetch role once (avoids per-tick query).
     with SessionLocal() as db_init:
         ws_user = db_init.query(User).filter_by(id=user_id, is_active=True).first()
-        if not ws_user:
+        if (
+            not ws_user
+            or ws_user.role == "student"
+            or parsed_av != int(getattr(ws_user, "auth_version", 1) or 1)
+        ):
             await websocket.close(code=1008)
             return
         ws_user_role = ws_user.role
