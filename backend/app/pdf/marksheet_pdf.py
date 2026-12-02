@@ -4,7 +4,7 @@ import os
 from datetime import date
 from functools import lru_cache
 
-from jinja2 import Environment, FileSystemLoader
+from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sqlalchemy.orm import Session
 
 from app.models.base_models import Student, Class, AcademicYear, Exam
@@ -17,7 +17,7 @@ logger = logging.getLogger("sms.pdf.marksheet")
 TEMPLATE_DIR = os.path.join(os.path.dirname(__file__))
 
 # ── Fix 2: a single long-lived Jinja2 environment per module ──────────────────
-_env = Environment(loader=FileSystemLoader(TEMPLATE_DIR))
+_env = Environment(loader=FileSystemLoader(TEMPLATE_DIR), autoescape=select_autoescape(["html", "xml"]))
 _env.finalize = lambda x: '' if x is None else x
 
 

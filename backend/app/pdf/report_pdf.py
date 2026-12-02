@@ -5,7 +5,7 @@ import os
 from datetime import date
 from functools import lru_cache
 
-from jinja2 import Environment, FileSystemLoader
+from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
@@ -28,7 +28,7 @@ MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
 # Previously every render function rebuilt Environment(loader=FileSystemLoader),
 # which re-reads and re-compiles template source on every request. Jinja2 caches
 # compiled templates on the Environment, so a module-level env amortizes that.
-_env = Environment(loader=FileSystemLoader(TEMPLATE_DIR))
+_env = Environment(loader=FileSystemLoader(TEMPLATE_DIR), autoescape=select_autoescape(["html", "xml"]))
 _env.finalize = lambda x: '' if x is None else x  # render None as "" like before
 
 
