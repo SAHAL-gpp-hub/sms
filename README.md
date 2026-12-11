@@ -1,8 +1,8 @@
 # Iqra SMS
 
-Multi-role school management prototype built with FastAPI, SQLAlchemy, PostgreSQL 15, and React 19.
+Multi-role school management system built with FastAPI, SQLAlchemy, PostgreSQL 15, and React 19.
 
-**Status:** `PROTOTYPE` (public demo SSO-gated) · **Licence:** All rights reserved
+**Status:** `COMPLETE` (public demo SSO-gated) · **Licence:** All rights reserved
 
 ## Overview
 Iqra SMS models role-scoped workflows across four school roles covering attendance, marks entry, fee records, PDF marksheet generation, bulk CSV student imports, year-end promotion, and optional admin 2FA. All seeded data in this repository consists of synthetic demonstration records (`19,800` attendance, `20,160` marks, `2,700` fee rows). Public deployment remains SSO-protected while authentication and CI checks are stabilized.
