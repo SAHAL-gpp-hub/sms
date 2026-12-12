@@ -57,3 +57,4 @@ certs/
 # Docs (optional - remove if needed)
 GEMINI.md
 AGENTS.md
+.idea/

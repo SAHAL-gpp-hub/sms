@@ -1,0 +1,2 @@
+*.sql linguist-generated=true
+*.db linguist-vendored=true
