@@ -38,7 +38,9 @@ from app.models.base_models import (
     FeeStructure,
     GenderEnum,
     Homework,
+    HomeworkCompletion,
     Mark,
+    NotificationLog,
     Student,
     StudentFee,
     StudentStatusEnum,
@@ -210,6 +212,22 @@ def seed() -> None:
             is_active=True,
             branch_id=branch.id,
         )
+        teacher_science = User(
+            name="Farhana Shaikh",
+            email="science.teacher@iqraschool.in",
+            password_hash=get_password_hash(TEACHER_PASSWORD),
+            role="teacher",
+            is_active=True,
+            branch_id=branch.id,
+        )
+        teacher_english = User(
+            name="Kiran Joshi",
+            email="english.teacher@iqraschool.in",
+            password_hash=get_password_hash(TEACHER_PASSWORD),
+            role="teacher",
+            is_active=True,
+            branch_id=branch.id,
+        )
         parent_demo = User(
             name="Ramesh Patel (Parent)",
             email="parent@iqraschool.in",
@@ -218,7 +236,32 @@ def seed() -> None:
             is_active=True,
             branch_id=branch.id,
         )
-        db.add_all([admin, teacher_primary, teacher_math, parent_demo])
+        parent_two = User(
+            name="Imran Sheikh (Parent)",
+            email="imran.parent@iqraschool.in",
+            password_hash=get_password_hash(PARENT_PASSWORD),
+            role="parent",
+            is_active=True,
+            branch_id=branch.id,
+        )
+        parent_three = User(
+            name="Salim Ansari (Parent)",
+            email="salim.parent@iqraschool.in",
+            password_hash=get_password_hash(PARENT_PASSWORD),
+            role="parent",
+            is_active=True,
+            branch_id=branch.id,
+        )
+        db.add_all([
+            admin,
+            teacher_primary,
+            teacher_math,
+            teacher_science,
+            teacher_english,
+            parent_demo,
+            parent_two,
+            parent_three,
+        ])
         db.flush()
 
         # Subjects per standard
@@ -255,8 +298,8 @@ def seed() -> None:
                 db.flush()
                 subjects_by_class[cls.id].append(subj)
 
-        # Assign primary demo teacher as class teacher to Std 1, 5, 7, 10
-        for std in (1, 5, 7, 10):
+        # Assign primary demo teacher as class teacher to Std 1, 2, 5, 7, 10
+        for std in (1, 2, 5, 7, 10):
             db.add(
                 TeacherClassAssignment(
                     teacher_id=teacher_primary.id,
@@ -274,6 +317,27 @@ def seed() -> None:
                     class_id=classes[std].id,
                     academic_year_id=current_year.id,
                     subject_id=math_subj.id,
+                )
+            )
+        # Assign science & english teachers across remaining classes
+        for std in (5, 6, 8, 9):
+            sci_subj = next(s for s in subjects_by_class[classes[std].id] if s.name == "Science")
+            db.add(
+                TeacherClassAssignment(
+                    teacher_id=teacher_science.id,
+                    class_id=classes[std].id,
+                    academic_year_id=current_year.id,
+                    subject_id=sci_subj.id,
+                )
+            )
+        for std in (3, 4, 8, 9):
+            eng_subj = next(s for s in subjects_by_class[classes[std].id] if s.name == "English")
+            db.add(
+                TeacherClassAssignment(
+                    teacher_id=teacher_english.id,
+                    class_id=classes[std].id,
+                    academic_year_id=current_year.id,
+                    subject_id=eng_subj.id,
                 )
             )
 
@@ -337,9 +401,19 @@ def seed() -> None:
             dob = date(birth_year, ((idx * 3) % 12) + 1, ((idx * 5) % 27) + 1)
             phone = f"98765{40000 + idx:05d}"
 
-            # Link two children (Std 4 roll 1 & Std 7 roll 1) to demo parent@iqraschool.in
-            linked_parent_id = parent_demo.id if (std in (4, 7) and roll == 1) else None
-            guardian_email = "parent@iqraschool.in" if linked_parent_id else f"parent.{std}.{roll}@iqraschool.in"
+            # Link children across primary & middle school to demo parents
+            if std in (1, 4, 7) and roll == 1:
+                linked_parent_id = parent_demo.id
+                guardian_email = "parent@iqraschool.in"
+            elif std in (2, 5) and roll == 2:
+                linked_parent_id = parent_two.id
+                guardian_email = "imran.parent@iqraschool.in"
+            elif std in (8, 10) and roll == 1:
+                linked_parent_id = parent_three.id
+                guardian_email = "salim.parent@iqraschool.in"
+            else:
+                linked_parent_id = None
+                guardian_email = f"parent.{std}.{roll}@iqraschool.in"
 
             student = Student(
                 student_id=f"STU-2026-{std:02d}{roll:02d}",
@@ -465,32 +539,77 @@ def seed() -> None:
                     )
                 )
 
-        # Published homework for assigned classes
+        # Published homework across Std 1..10 + student completions
         today = date.today()
         homework_specs = [
-            (1, "English", "Phonics & Sight Words Practice", "Write 10 sight words neatly in your notebook.", today + timedelta(days=3), "normal"),
-            (5, "Mathematics", "Fractions & Decimals Worksheet", "Solve Exercise 4.2 questions 1 to 10.", today + timedelta(days=4), "high"),
-            (7, "Science", "Acids, Bases and Salts Lab Prep", "Prepare observations table from Chapter 5.", today + timedelta(days=2), "high"),
-            (10, "Mathematics", "Quadratic Equations Board Prep", "Complete GSEB practice set papers 1 and 2.", today + timedelta(days=5), "high"),
+            (1, "English", "Phonics & Sight Words Practice", "Write 10 sight words neatly in your notebook.", today + timedelta(days=3), "normal", teacher_primary.id),
+            (2, "Mathematics", "Two-Digit Addition & Carry-Over", "Solve problems 1 to 15 on page 28.", today + timedelta(days=2), "normal", teacher_primary.id),
+            (3, "English", "Reading Comprehension — Short Story", "Read Chapter 3 and answer questions A & B.", today + timedelta(days=4), "normal", teacher_english.id),
+            (4, "English", "Paragraph Writing: My School", "Write a 120-word paragraph in neat handwriting.", today + timedelta(days=3), "normal", teacher_english.id),
+            (5, "Mathematics", "Fractions & Decimals Worksheet", "Solve Exercise 4.2 questions 1 to 10.", today + timedelta(days=4), "high", teacher_primary.id),
+            (6, "Science", "Components of Food — Chart", "List 5 nutrients with two food sources each.", today + timedelta(days=5), "normal", teacher_science.id),
+            (7, "Science", "Acids, Bases and Salts Lab Prep", "Prepare observations table from Chapter 5.", today + timedelta(days=2), "high", teacher_primary.id),
+            (8, "Mathematics", "Linear Equations Practice", "Solve Exercise 2.4 odd-numbered questions.", today + timedelta(days=3), "high", teacher_math.id),
+            (9, "Science", "Laws of Motion Numericals", "Complete numericals 1 to 8 from Chapter 9.", today + timedelta(days=4), "normal", teacher_science.id),
+            (10, "Mathematics", "Quadratic Equations Board Prep", "Complete GSEB practice set papers 1 and 2.", today + timedelta(days=5), "high", teacher_primary.id),
         ]
-        for std, subj_name, title, desc, due, priority in homework_specs:
+        homework_by_std: dict[int, Homework] = {}
+        for std, subj_name, title, desc, due, priority, t_id in homework_specs:
             cls = classes[std]
             subj = next(s for s in subjects_by_class[cls.id] if s.name == subj_name)
-            db.add(
-                Homework(
-                    teacher_id=teacher_primary.id,
-                    class_id=cls.id,
-                    subject_id=subj.id,
-                    academic_year_id=current_year.id,
-                    title=title,
-                    description=desc,
-                    instructions="Submit in class before the first period.",
-                    due_date=due,
-                    priority=priority,
-                    estimated_minutes=30,
-                    status="published",
-                )
+            hw = Homework(
+                teacher_id=t_id,
+                class_id=cls.id,
+                subject_id=subj.id,
+                academic_year_id=current_year.id,
+                title=title,
+                description=desc,
+                instructions="Submit in class before the first period.",
+                due_date=due,
+                priority=priority,
+                estimated_minutes=30,
+                status="published",
             )
+            db.add(hw)
+            db.flush()
+            homework_by_std[std] = hw
+
+        # Mark sample homework completions for parent's Std 1 child
+        std1_roll1 = next(st for st, _enr, std, roll in students_meta if std == 1 and roll == 1)
+        db.add(
+            HomeworkCompletion(
+                homework_id=homework_by_std[1].id,
+                student_id=std1_roll1.id,
+                completed_by_user_id=parent_demo.id,
+            )
+        )
+
+        # Sample notification logs for Notification History page
+        db.add_all([
+            NotificationLog(
+                student_id=std1_roll1.id,
+                sender_user_id=admin.id,
+                sender_name="Principal Admin",
+                notification_type="payment_confirmation",
+                channel="whatsapp",
+                recipient_phone=std1_roll1.contact,
+                message_preview="Fee payment received for Aarav Patel (Std 1-A). Thank you!",
+                sent_count=1,
+                failed_count=0,
+                status="sent",
+            ),
+            NotificationLog(
+                sender_user_id=admin.id,
+                sender_name="Principal Admin",
+                notification_type="fee_due_reminder",
+                channel="whatsapp",
+                recipient_phone="9876540002",
+                message_preview="Friendly reminder: Term 2 fees due for academic year 2026-27.",
+                sent_count=10,
+                failed_count=0,
+                status="sent",
+            ),
+        ])
 
         # Academic calendar events
         db.add_all([
