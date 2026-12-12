@@ -4,13 +4,7 @@ import logo from '../assets/logo.svg'
 import classroomBg from '../assets/classroom_green_bg.png'
 import { authAPI, extractError } from '../services/api'
 import { normalizeAuthUser, setAuthUser, setToken } from '../services/auth'
-import { DEMO_MODE, SCHOOL_NAME } from '../config'
-
-const DEMO_ACCOUNTS = {
-  ADMIN:   { email: 'admin@iqraschool.in',   password: 'DemoAdmin@2026',   label: 'Admin' },
-  TEACHER: { email: 'teacher@iqraschool.in', password: 'DemoTeacher@2026', label: 'Teacher' },
-  PARENT:  { email: 'parent@iqraschool.in',  password: 'DemoParent@2026',  label: 'Parent' },
-}
+import { SCHOOL_NAME } from '../config'
 
 // ── SVG Icons ──────────────────────────────────────────────────────────────────
 const EmailSVG = () => (
@@ -124,23 +118,14 @@ function DotsGrid() {
 export default function Login() {
   const navigate = useNavigate()
   const [selectedRole, setSelectedRole] = useState('ADMIN')
-  const [email, setEmail]               = useState(() => DEMO_MODE ? DEMO_ACCOUNTS.ADMIN.email : '')
-  const [password, setPassword]         = useState(() => DEMO_MODE ? DEMO_ACCOUNTS.ADMIN.password : '')
+  const [email, setEmail]               = useState('')
+  const [password, setPassword]         = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [requires2FA, setRequires2FA]   = useState(false)
   const [challengeId, setChallengeId]   = useState('')
   const [otp, setOtp]                   = useState('')
   const [loading, setLoading]           = useState(false)
   const [error, setError]               = useState(null)
-
-  const handleRoleSelect = (role) => {
-    setSelectedRole(role)
-    if (DEMO_MODE && DEMO_ACCOUNTS[role]) {
-      setEmail(DEMO_ACCOUNTS[role].email)
-      setPassword(DEMO_ACCOUNTS[role].password)
-      setError(null)
-    }
-  }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -589,27 +574,13 @@ export default function Login() {
                         <button key={role} type="button"
                           className={`lr-tab${selectedRole===role?' lr-tab--active':''}`}
                           style={{'--tab-color':color,'--tab-bg':bg,'--tab-border':border}}
-                          onClick={() => handleRoleSelect(role)}>
+                          onClick={() => setSelectedRole(role)}>
                           <span style={{color:selectedRole===role?color:'#9ca3af',display:'flex',alignItems:'center'}}><RoleIcon /></span>
                           <span>{label}</span>
                         </button>
                       )
                     })}
                   </div>
-                  {DEMO_MODE && (
-                    <div style={{
-                      marginBottom: '12px',
-                      padding: '8px 12px',
-                      borderRadius: '10px',
-                      background: 'rgba(22, 163, 74, 0.08)',
-                      border: '1px solid rgba(22, 163, 74, 0.22)',
-                      color: '#14532d',
-                      fontSize: '12px',
-                      lineHeight: 1.45,
-                    }}>
-                      <strong>Demo mode:</strong> {DEMO_ACCOUNTS[selectedRole]?.label} credentials auto-filled — switch role tabs above or click <em>Sign in to school portal</em>.
-                    </div>
-                  )}
                   <div className="lr-fields">
                     <div className="lr-field">
                       <label className="lr-field-label" htmlFor="lr-email">Email Address</label>
