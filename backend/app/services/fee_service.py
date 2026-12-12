@@ -504,7 +504,7 @@ def _allocate_payment_locked(
 
     ordered_query = query.order_by(StudentFee.id)
     if db.bind is not None and db.bind.dialect.name == "postgresql":
-        ordered_query = ordered_query.with_for_update()
+        ordered_query = ordered_query.with_for_update(of=StudentFee)
     student_fees = ordered_query.all()
 
     payable_items = []
