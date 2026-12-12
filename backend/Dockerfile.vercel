@@ -1,0 +1,29 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+ENV PYTHONPATH=/app \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+# System dependencies required by WeasyPrint (PDF generation)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpango-1.0-0 \
+    libpangoft2-1.0-0 \
+    libharfbuzz0b \
+    libffi-dev \
+    fonts-liberation \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+RUN groupadd -g 1000 appuser && \
+    useradd -u 1000 -g appuser -d /app -s /bin/bash appuser && \
+    mkdir -p /app/uploads /tmp/sms_pdf_cache && \
+    chown -R appuser:appuser /app /tmp/sms_pdf_cache
+
+COPY --chown=appuser:appuser . .
+
+USER appuser
+
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-80} --workers ${WEB_CONCURRENCY:-1}"]

@@ -36,20 +36,31 @@ logger = logging.getLogger("sms.sql")
 # connect_timeout: fail fast if DB unreachable rather than hanging
 engine_kwargs = {
     "pool_pre_ping": True,
-    "pool_recycle": 1800,
+    "pool_recycle": 300,
     "echo": settings.DB_ECHO,
 }
-if settings.DATABASE_URL.startswith("postgresql"):
+_is_pg = settings.DATABASE_URL.startswith("postgresql")
+_is_pg_pooler = _is_pg and "-pooler" in settings.DATABASE_URL
+if _is_pg:
+    connect_args: dict[str, object] = {
+        "connect_timeout": 10,  # seconds before giving up on TCP connect
+    }
+    # PgBouncer transaction poolers (e.g. Neon -pooler) reject startup `options`.
+    if not _is_pg_pooler:
+        connect_args["options"] = "-c statement_timeout=30000"  # 30s max per query
     engine_kwargs.update({
         "pool_size": settings.DB_POOL_SIZE,
         "max_overflow": settings.DB_MAX_OVERFLOW,
-        "connect_args": {
-            "connect_timeout": 10,          # seconds before giving up on TCP connect
-            "options": "-c statement_timeout=30000",  # 30s max per query
-        },
+        "connect_args": connect_args,
     })
 
 engine = create_engine(settings.DATABASE_URL, **engine_kwargs)
+
+if _is_pg_pooler:
+    @event.listens_for(engine, "connect")
+    def _set_pooler_statement_timeout(dbapi_connection, _connection_record):
+        with dbapi_connection.cursor() as cursor:
+            cursor.execute("SET statement_timeout = 30000")
 
 
 if settings.SQL_TIMING_LOG_ENABLED:

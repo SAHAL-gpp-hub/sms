@@ -11,6 +11,7 @@ Changes vs original:
 import json
 import logging
 import asyncio
+import secrets
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager, suppress
@@ -57,7 +58,7 @@ from app.routers import (
     yearend,
 )
 from app.routers.auth import get_current_user, limiter, require_role
-from app.services.notification_service import run_notification_worker
+from app.services.notification_service import process_pending_notifications_once, run_notification_worker
 
 logger = logging.getLogger("sms")
 
@@ -103,25 +104,32 @@ def run_startup_migrations() -> None:
     command.upgrade(alembic_cfg, "head")
 
 
+def _cleanup_expired_tokens_once() -> tuple[int, int]:
+    """Delete expired token blocklist and password reset rows in one DB session."""
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        deleted_blocklist = (
+            db.query(TokenBlocklist)
+            .filter(TokenBlocklist.expires_at < now)
+            .delete()
+        )
+        deleted_resets = (
+            db.query(PasswordResetToken)
+            .filter(PasswordResetToken.expires_at < now)
+            .delete()
+        )
+        db.commit()
+    if deleted_blocklist:
+        logger.info("Cleaned up %s expired token blocklist rows.", deleted_blocklist)
+    if deleted_resets:
+        logger.info("Cleaned up %s expired password reset tokens.", deleted_resets)
+    return deleted_blocklist, deleted_resets
+
+
 async def cleanup_expired_token_blocklist(stop_event: asyncio.Event) -> None:
     while not stop_event.is_set():
         try:
-            with SessionLocal() as db:
-                deleted_blocklist = (
-                    db.query(TokenBlocklist)
-                    .filter(TokenBlocklist.expires_at < datetime.now(timezone.utc))
-                    .delete()
-                )
-                deleted_resets = (
-                    db.query(PasswordResetToken)
-                    .filter(PasswordResetToken.expires_at < datetime.now(timezone.utc))
-                    .delete()
-                )
-                db.commit()
-                if deleted_blocklist:
-                    logger.info("Cleaned up %s expired token blocklist rows.", deleted_blocklist)
-                if deleted_resets:
-                    logger.info("Cleaned up %s expired password reset tokens.", deleted_resets)
+            _cleanup_expired_tokens_once()
         except Exception:
             logger.exception("Expired token cleanup failed.")
 
@@ -139,15 +147,16 @@ async def lifespan(app: FastAPI):
 
     should_run_db_initialization = app.dependency_overrides.get(get_db) is None
     if should_run_db_initialization:
-        try:
-            run_startup_migrations()
-            logger.info("Alembic migrations applied.")
-        except Exception as exc:
-            logger.exception("Failed to apply database migrations at startup.")
-            raise RuntimeError(
-                f"Database migrations failed during startup ({exc.__class__.__name__}). "
-                "Check migration files and DATABASE_URL."
-            ) from exc
+        if settings.RUN_STARTUP_MIGRATIONS:
+            try:
+                run_startup_migrations()
+                logger.info("Alembic migrations applied.")
+            except Exception as exc:
+                logger.exception("Failed to apply database migrations at startup.")
+                raise RuntimeError(
+                    f"Database migrations failed during startup ({exc.__class__.__name__}). "
+                    "Check migration files and DATABASE_URL."
+                ) from exc
 
         if check_db_connection():
             logger.info("✅ Database connection verified — PostgreSQL is reachable.")
@@ -386,6 +395,29 @@ def health_ready():
             if db_ok
             else "Database unreachable. Check DATABASE_URL."
         ),
+    }
+
+
+@app.api_route("/api/v1/internal/heartbeat", methods=["GET", "POST"])
+def scheduled_heartbeat(request: Request):
+    """Scheduled health check, expired token cleanup, and outbox drain (Vercel Schedules)."""
+    expected_secret = settings.CRON_SECRET
+    if not expected_secret:
+        return JSONResponse(status_code=503, content={"detail": "CRON_SECRET is not configured."})
+
+    auth_header = request.headers.get("authorization", "")
+    expected_header = f"Bearer {expected_secret}"
+    if not secrets.compare_digest(auth_header, expected_header):
+        return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
+
+    db_ok = check_db_connection()
+    cleaned_blocklist, cleaned_resets = _cleanup_expired_tokens_once()
+    process_pending_notifications_once(limit=20)
+    return {
+        "status": "ok" if db_ok else "degraded",
+        "db_connected": db_ok,
+        "cleaned_blocklist": cleaned_blocklist,
+        "cleaned_resets": cleaned_resets,
     }
 
 

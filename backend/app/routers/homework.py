@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 from typing import List, Optional
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -318,6 +318,14 @@ def download_attachment(
         raise HTTPException(status_code=404, detail="Attachment not found.")
 
     _ensure_homework_attachment_access(db, current_user, attachment)
+    if file_storage_service.is_remote_path(attachment.file_path):
+        data = file_storage_service.read_remote_bytes(attachment.file_path)
+        safe_name = attachment.file_name.replace('"', "").replace("\r", "").replace("\n", "")
+        return Response(
+            content=data,
+            media_type=attachment.mime_type,
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
+        )
     full_path = file_storage_service.get_full_path(attachment.file_path)
     return FileResponse(
         path=full_path,

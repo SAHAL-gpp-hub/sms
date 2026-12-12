@@ -26,7 +26,9 @@ def get_pool() -> Pool:
     """Return a lazily-created, long-lived process pool."""
     global _POOL
     if _POOL is None:
-        workers = min(4, os.cpu_count() or 2)
+        default_cap = 2 if os.getenv("VERCEL") else 4
+        cap = max(1, int(os.getenv("PDF_WORKERS", str(default_cap))))
+        workers = min(cap, os.cpu_count() or 2)
         logger.info("Creating PDF render pool with %d workers.", workers)
         _POOL = Pool(processes=workers)
     return _POOL

@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     DB_MAX_OVERFLOW: int = 10
     SQL_TIMING_LOG_ENABLED: bool = True
     SQL_SLOW_QUERY_MS: int = 250
+    RUN_STARTUP_MIGRATIONS: bool = True
+    BLOB_READ_WRITE_TOKEN: str | None = None
+    CRON_SECRET: str | None = None
 
     # ── JWT / Security ────────────────────────────────────────────────────
     # MUST be overridden in production via .env or docker-compose environment:
