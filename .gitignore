@@ -9,8 +9,9 @@ venv/
 # Mac
 .DS_Store
 
-# VS Code
+# VS Code & JetBrains
 .vscode/
+.idea/
 
 # Test artifacts
 .pytest_cache/
@@ -18,19 +19,31 @@ backend/test_*.db
 backend/*.db
 backend/htmlcov/
 backend/.coverage*
+backend/.cache/
+evidence/
+reports/
+frontend/test-results/
 fixes/
 sms_bugfixes/
 sms-frontend-improved/
 
-# Project-specific
-sms_tests/venv/
-sms_tests/reports/
+# Runtime & generated data
+uploads/
+backend/uploads/
+frontend/uploads/
+backups/*.age
+backups/*.sha256
+backups/*.dump
 backups/runtime/
+
+# Vercel
+.vercel
 
 # Logs, private keys/certs, and temporary databases
 compose.log
 *.db
 *.pem
+*.bak
 certs/
 
 # AI / tooling files
