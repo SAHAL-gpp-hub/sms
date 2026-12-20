@@ -5,7 +5,7 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip,
   ReferenceLine, ReferenceArea, ResponsiveContainer,
 } from 'recharts'
-import { adminAPI, attendanceAPI, formatINR, setupAPI, analyticsAPI } from '../services/api'
+import { adminAPI, attendanceAPI, extractError, formatINR, setupAPI, analyticsAPI } from '../services/api'
 import { getAuthUser } from '../services/auth'
 import { EmptyState, MetricCard, SectionPanel, Skeleton } from '../components/UI'
 import { useAcademicYear } from '../contexts/academicYearContext'
@@ -773,18 +773,29 @@ export default function Dashboard() {
     queryKey: ['admin-action-queue', selectedYearId],
     enabled: !isTeacher && Boolean(selectedYearId),
     queryFn: async () => {
-      const [corrections, otpFailures] = await Promise.all([
-        adminAPI.listCorrectionRequests({ status: 'pending' }).catch(() => ({ data: [] })),
-        adminAPI.getOtpFailures({ status: 'failed', limit: 5 }).catch(() => ({ data: { total: 0 } })),
+      const [correctionsRes, otpFailuresRes] = await Promise.allSettled([
+        adminAPI.listCorrectionRequests({ status: 'pending' }),
+        adminAPI.getOtpFailures({ status: 'failed', limit: 5 }),
       ])
       const items = []
-      const correctionCount = corrections.data?.length || corrections.data?.items?.length || 0
-      if (correctionCount > 0) {
-        items.push({ severity: 'warning', label: `${correctionCount} profile correction${correctionCount === 1 ? '' : 's'} pending approval`, href: '/admin/users?tab=corrections', action: 'Review' })
+      let correctionCount = 0
+      if (correctionsRes.status === 'fulfilled') {
+        const data = correctionsRes.value.data
+        correctionCount = data?.length || data?.items?.length || 0
+        if (correctionCount > 0) {
+          items.push({ severity: 'warning', label: `${correctionCount} profile correction${correctionCount === 1 ? '' : 's'} pending approval`, href: '/admin/users?tab=corrections', action: 'Review' })
+        }
+      } else {
+        items.push({ severity: 'error', label: `Could not check pending correction requests: ${extractError(correctionsRes.reason)}`, href: '/admin/users?tab=corrections', action: 'Open' })
       }
-      const failureCount = otpFailures.data?.total || otpFailures.data?.length || 0
-      if (failureCount > 0) {
-        items.push({ severity: 'error', label: `${failureCount} parent/student activation email${failureCount === 1 ? '' : 's'} failed`, href: '/admin/users?tab=portal', action: 'Check' })
+      if (otpFailuresRes.status === 'fulfilled') {
+        const data = otpFailuresRes.value.data
+        const failureCount = data?.total || data?.length || 0
+        if (failureCount > 0) {
+          items.push({ severity: 'error', label: `${failureCount} notification/email delivery failure${failureCount === 1 ? '' : 's'} need attention`, href: '/admin/notifications?status=failed', action: 'Check' })
+        }
+      } else {
+        items.push({ severity: 'error', label: `Could not check notification delivery failures: ${extractError(otpFailuresRes.reason)}`, href: '/admin/notifications?status=failed', action: 'Open' })
       }
       if ((stats?.defaulter_count || 0) > 0) {
         items.push({ severity: 'danger', label: `${stats.defaulter_count} fee defaulter${stats.defaulter_count === 1 ? '' : 's'} need follow-up`, href: '/fees/defaulters', action: 'Open' })

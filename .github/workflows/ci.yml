@@ -73,19 +73,41 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare CI environment file
+        run: |
+          SECRET=$(python3 -c "import secrets; print(secrets.token_hex(32))")
+          OTP_KEY=$(python3 -c "import secrets; print(secrets.token_hex(32))")
+          DB_PASS=$(python3 -c "import secrets; print(secrets.token_hex(16))")
+          mkdir -p uploads/homework backups
+          cat > .env <<EOF
+          POSTGRES_DB=school_sms
+          POSTGRES_USER=sms_user
+          POSTGRES_PASSWORD=${DB_PASS}
+          DATABASE_URL=postgresql://sms_user:${DB_PASS}@db:5432/school_sms
+          SECRET_KEY=${SECRET}
+          OTP_HMAC_KEY=${OTP_KEY}
+          REFRESH_COOKIE_SECURE=false
+          REGISTRATION_ENABLED=true
+          ENABLE_DOCS=true
+          CORS_ORIGINS=["http://localhost","http://127.0.0.1"]
+          FRONTEND_URL=http://localhost
+          PORTAL_PUBLIC_URL=http://localhost/portal
+          WEB_CONCURRENCY=1
+          EOF
+
       - name: Start Docker stack
-        run: docker compose up -d --build
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 
       - name: Wait for backend readiness
         run: |
           for i in {1..60}; do
-            if curl -sf http://localhost:8000/health > /dev/null; then
+            if curl -sf http://localhost:8000/health/ready > /dev/null; then
               exit 0
             fi
             sleep 5
           done
           echo "Backend did not become healthy in time"
-          docker compose logs backend
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml logs backend
           exit 1
 
       - name: Set up Python
@@ -117,8 +139,8 @@ jobs:
 
       - name: Dump container logs on failure
         if: failure()
-        run: docker compose logs
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml logs
 
       - name: Stop Docker stack
         if: always()
-        run: docker compose down -v
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml down -v

@@ -828,7 +828,8 @@ class TestMarksScoping:
 class TestPublicEndpoints:
     def test_health_endpoint_is_public(self, client):
         res = client.get("/health")
-        assert res.status_code == 200
+        assert res.status_code in {200, 503}
+        assert res.json()["status"] == ("ok" if res.status_code == 200 else "degraded")
         assert res.headers.get("X-Request-ID")
         assert res.headers.get("X-Trace-ID") == res.headers.get("X-Request-ID")
         assert res.headers.get("X-Request-Time-Ms")
@@ -839,8 +840,8 @@ class TestPublicEndpoints:
 
         assert live.status_code == 200
         assert live.json()["status"] == "ok"
-        assert ready.status_code == 200
-        assert ready.json()["status"] in {"ok", "degraded"}
+        assert ready.status_code in {200, 503}
+        assert ready.json()["status"] == ("ok" if ready.status_code == 200 else "degraded")
 
     def test_root_is_public(self, client):
         res = client.get("/")

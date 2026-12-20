@@ -1,56 +1,35 @@
 # ════════════════════════════════════════════════════════════════════════════
-# Iqra School Management System — Docker Compose
+# Iqra School Management System — Docker Compose (Base)
 #
-# FIXES:
-#   1. backend now has depends_on: db: condition: service_healthy
-#      Previously the backend started immediately and often tried to connect
-#      to PostgreSQL before pg was ready, causing "connection refused" errors
-#      that looked like DB config problems.
+# Usage:
+#   Development: docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#   Production:  docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 #
-#   2. SECRET_KEY is now a long random hex string in the compose file.
-#      The old value "change-this-in-production" is a security hole.
-#      IMPORTANT: for actual production, move this to a .env file that is
-#      NOT committed to git:
-#        echo "SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))')" >> .env
-#
-#   3. Added DB_ECHO=false — set to true temporarily to see all SQL queries
-#      when debugging "app not talking to DB" issues.
-#
-#   4. PostgreSQL healthcheck now uses -U sms_user -d school_sms so it
-#      actually verifies the school_sms database is accepting connections,
-#      not just that the postgres process is running.
-#
-#   5. Added restart: unless-stopped to all services.
-#
-#   6. Added PYTHONDONTWRITEBYTECODE and PYTHONUNBUFFERED for clean Docker logs.
+# SECURITY:
+#   - Neither PostgreSQL (5432) nor FastAPI (8000) publishes ports in base/prod.
+#     Use docker-compose.dev.yml for local direct port access.
+#   - All secrets come from .env (never hardcoded).
 # ════════════════════════════════════════════════════════════════════════════
 
 services:
-  
   # ── PostgreSQL ─────────────────────────────────────────────────────────
   db:
     image: postgres:15-alpine
     container_name: sms_db
     environment:
-      POSTGRES_DB:       school_sms
-      POSTGRES_USER:     sms_user
-      # SECURITY FIX (1.1 + 1.3): password comes from .env, port not exposed.
-      # Copy .env.example → .env and set a strong POSTGRES_PASSWORD.
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB:       ${POSTGRES_DB:-school_sms}
+      POSTGRES_USER:     ${POSTGRES_USER:-sms_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./backups:/backups
-    # SECURITY FIX (1.3): removed "ports: - 5432:5432" — the DB is accessed
-    # only by the backend container on the internal Docker bridge network.
-    # Exposing 5432 to the host makes the DB reachable from outside Docker.
     restart: unless-stopped
     healthcheck:
-      # FIX: test the actual school_sms database, not just the process
-      test: ["CMD-SHELL", "pg_isready -U sms_user -d school_sms"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sms_user} -d ${POSTGRES_DB:-school_sms}"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 30s   # Give Postgres time to initialize on first run
+      start_period: 30s
 
   # ── FastAPI Backend ────────────────────────────────────────────────────
   backend:
@@ -59,17 +38,28 @@ services:
       dockerfile: Dockerfile
     container_name: sms_backend
     environment:
-      # SECURITY FIX (1.1): secrets come from .env — never hardcoded.
-      # Copy .env.example → .env and fill in DATABASE_URL and SECRET_KEY.
-      DATABASE_URL: ${DATABASE_URL}
-      SECRET_KEY:   ${SECRET_KEY}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      SECRET_KEY:   ${SECRET_KEY:?Set SECRET_KEY in .env}
+      OTP_HMAC_KEY: ${OTP_HMAC_KEY:-}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
-      DB_ECHO: "false"   # Set to "true" to log all SQL — useful for debugging
+      PORTAL_PUBLIC_URL: ${PORTAL_PUBLIC_URL:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-[]}
+      PORTAL_EMAIL_DOMAIN: ${PORTAL_EMAIL_DOMAIN:-portal.sms.local}
+      DEFAULT_BRANCH_ID: ${DEFAULT_BRANCH_ID:-}
+      DB_ECHO: ${DB_ECHO:-false}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
+      RUN_STARTUP_MIGRATIONS: ${RUN_STARTUP_MIGRATIONS:-true}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-*}
+      ENABLE_DOCS: ${ENABLE_DOCS:-false}
+      REFRESH_COOKIE_SECURE: ${REFRESH_COOKIE_SECURE:-true}
+      REDIS_URL: ${REDIS_URL:-}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"
-      # SECURITY FIX (1.2): set REGISTRATION_ENABLED=true only for first-run
-      # setup, then set it back to false (or omit it).
       REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-false}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-smtp}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
@@ -96,44 +86,33 @@ services:
       AUTO_SEND_FEE_REMINDERS: ${AUTO_SEND_FEE_REMINDERS:-true}
       AUTO_SEND_LOW_ATTENDANCE_ALERTS: ${AUTO_SEND_LOW_ATTENDANCE_ALERTS:-true}
       LOW_ATTENDANCE_THRESHOLD_PERCENT: ${LOW_ATTENDANCE_THRESHOLD_PERCENT:-75}
-      PORTAL_PUBLIC_URL: ${PORTAL_PUBLIC_URL:-https://iqraschool.in/portal}
-    # SECURITY FIX (3.5): removed bind-mount ./backend:/app — this overwrites
-    # the built image in production and leaks source code to the host path.
-    # Use docker-compose.dev.yml (which adds the mount) for local development.
     volumes:
       - ./uploads:/app/uploads
-    ports:
-      - "8000:8000"
     depends_on:
       db:
-        # FIX: wait for DB to pass its healthcheck before starting backend.
-        # Previously the backend started before DB was ready, causing:
-        #   "could not connect to server: Connection refused"
-        #   "Is the server running on host 'db' and accepting TCP/IP connections?"
         condition: service_healthy
     healthcheck:
-      # Do not advertise the backend as ready until Uvicorn is listening.
-      # Python is already present in the image, so this avoids adding curl
-      # solely for container health checks.
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
-      interval: 2s
+      interval: 10s
       timeout: 5s
-      retries: 30
-      start_period: 5s
+      retries: 12
+      start_period: 20s
     restart: unless-stopped
 
-  # ── React Frontend ─────────────────────────────────────────────────────
+  # ── React Frontend (Nginx) ─────────────────────────────────────────────
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        VITE_SCHOOL_NAME: ${VITE_SCHOOL_NAME:-Iqra English Medium School}
+        VITE_SCHOOL_SHORT_NAME: ${VITE_SCHOOL_SHORT_NAME:-Iqra School}
+        VITE_CONTACT_EMAIL: ${VITE_CONTACT_EMAIL:-}
     container_name: sms_frontend
     ports:
       - "80:80"
     depends_on:
       backend:
-        # Starting the container is not enough: its entrypoint runs database
-        # migrations before Uvicorn opens port 8000.
         condition: service_healthy
     restart: unless-stopped
 

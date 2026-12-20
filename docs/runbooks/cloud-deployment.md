@@ -1,87 +1,134 @@
-# Runbook: Cloud Deployment (VPS + SSL + Domain + Backups)
+# Runbook: Cloud Deployment (Hostinger KVM 2 / VPS + SSL + Domain + Backups)
 
 ## 1) Provision VPS and base hardening
 
-Run as non-root user `deploy`:
+Choose **Ubuntu 24.04 LTS** (plain OS — do not install CyberPanel/cPanel/host Nginx).
+Run as non-root user `deploy` with SSH key auth enabled:
 
 ```bash
 sudo apt update && sudo apt upgrade -y
+sudo timedatectl set-timezone Asia/Kolkata
 curl -fsSL https://get.docker.com | sh
 sudo usermod -aG docker deploy
-sudo apt install docker-compose-plugin -y
-sudo apt install certbot python3-certbot-nginx -y
-sudo apt install fail2ban -y
-sudo systemctl enable fail2ban
+sudo apt install -y certbot age rclone rsync curl jq git ufw fail2ban unattended-upgrades
+sudo systemctl enable --now fail2ban
 ```
 
-Configure firewall:
+Configure firewall (do NOT install host `nginx` or `python3-certbot-nginx`):
 
 ```bash
 sudo ufw default deny incoming
 sudo ufw default allow outgoing
-sudo ufw allow 22/tcp
+sudo ufw allow OpenSSH
 sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
 sudo ufw enable
 ```
 
-## 2) Deploy application on VPS
+## 2) Clone application and prepare writable folders
 
 ```bash
-sudo mkdir -p /opt/iqra-sms
-sudo chown deploy:deploy /opt/iqra-sms
+sudo mkdir -p /opt/iqra-sms /var/www/certbot
+sudo chown deploy:deploy /opt/iqra-sms /var/www/certbot
 cd /opt/iqra-sms
 git clone https://github.com/SAHAL-gpp-hub/sms.git .
+git checkout main
+
+mkdir -p uploads/homework backups
+sudo chown -R 1000:1000 uploads backups
 ```
 
-Copy production env file from local machine (do not commit it):
+## 3) Domain + Let's Encrypt SSL (on the VPS — never locally)
+
+1. Claim your domain and add `A` records for `@` and `www` pointing to your VPS IPv4 address.
+2. Verify both resolve before continuing: `dig +short <YOUR_DOMAIN>` and `dig +short www.<YOUR_DOMAIN>`.
+3. Request your certificate while port `80` is still free:
 
 ```bash
-scp .env.production deploy@<VPS_IP>:/opt/iqra-sms/.env
+sudo certbot certonly --standalone \
+  -d <YOUR_DOMAIN> -d www.<YOUR_DOMAIN> \
+  --agree-tos -m your-email@example.com --non-interactive
 ```
 
-## 3) Domain + SSL
-
-1. Point DNS A record (`iqraschool.in`, `www`) to VPS IP.
-2. Wait for DNS propagation.
-3. Request certificate:
+4. Add a deploy hook so Nginx reloads cleanly after auto-renewal:
 
 ```bash
-sudo certbot --nginx -d iqraschool.in -d www.iqraschool.in
+sudo tee /etc/letsencrypt/renewal-hooks/deploy/reload-sms-nginx.sh > /dev/null <<'EOF'
+#!/bin/sh
+docker exec sms_frontend nginx -s reload
+EOF
+sudo chmod +x /etc/letsencrypt/renewal-hooks/deploy/reload-sms-nginx.sh
 ```
 
-## 4) Start production stack
+5. After starting the stack in Step 5, switch `/etc/letsencrypt/renewal/<YOUR_DOMAIN>.conf` to `authenticator = webroot` with `webroot_path = /var/www/certbot` and run `sudo certbot renew --dry-run`.
+
+## 4) Configure `.env`
+
+Copy `.env.example` to `.env`, replace every placeholder (`DOMAIN_NAME`, `POSTGRES_PASSWORD`, `DATABASE_URL`, `SECRET_KEY`, `OTP_HMAC_KEY`, `FRONTEND_URL`, `PORTAL_PUBLIC_URL`, `CORS_ORIGINS`, email credentials, optional Razorpay/WhatsApp/MSG91, `AGE_RECIPIENT`, `RCLONE_DEST`, `HEALTHCHECK_URL`), and run:
+
+```bash
+chmod 600 /opt/iqra-sms/.env
+```
+
+Generate secrets with:
+```bash
+python3 -c "import secrets; print(secrets.token_hex(32))"  # SECRET_KEY / OTP_HMAC_KEY
+python3 -c "import secrets; print(secrets.token_hex(24))"  # POSTGRES_PASSWORD (URL-safe)
+```
+
+## 5) Start production stack & verify
 
 ```bash
 cd /opt/iqra-sms
+# Confirm port 8000 is NOT published externally and nginx.conf.template is mounted:
+docker compose -f docker-compose.yml -f docker-compose.prod.yml config | grep -E "published:|nginx\.conf|letsencrypt"
+
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-docker exec sms_backend alembic upgrade head
+docker exec sms_backend python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/health/ready').read().decode())"
 ```
 
-## 5) Automated backups
+Note: `backend/Dockerfile` runs `alembic upgrade head` automatically before starting Uvicorn (`WEB_CONCURRENCY=1`).
+
+## 6) Create the first admin safely (keep `REGISTRATION_ENABLED=false`)
 
 ```bash
-chmod +x /opt/iqra-sms/scripts/backup.sh /opt/iqra-sms/scripts/restore.sh
+docker exec -it sms_backend python - <<'PY'
+import getpass
+from app.core.database import SessionLocal
+from app.core.security import get_password_hash
+from app.models.base_models import User
+
+name = input("Admin name: ").strip()
+email = input("Admin email: ").strip().lower()
+pw = getpass.getpass("Admin password (min 8 chars): ")
+if len(pw) < 8:
+    raise SystemExit("Password must be at least 8 characters.")
+with SessionLocal() as db:
+    if db.query(User).filter_by(email=email).first():
+        raise SystemExit("User already exists.")
+    u = User(name=name, email=email, password_hash=get_password_hash(pw), role="admin", is_active=True)
+    db.add(u)
+    db.commit()
+    print(f"Created admin id={u.id} ({u.email})")
+PY
 ```
 
-Install daily cron:
+## 7) Automated encrypted backups
+
+See [backup-restore.md](backup-restore.md) for `age`, `rclone`, Healthchecks.io setup, and monthly restore drills.
 
 ```bash
-crontab -e
+sudo touch /var/log/iqra-backup.log
+sudo chown deploy:deploy /var/log/iqra-backup.log
+chmod +x /opt/iqra-sms/ops/backup_all.sh /opt/iqra-sms/ops/restore_all.sh
 ```
 
+Test once manually:
+```bash
+/opt/iqra-sms/ops/backup_all.sh
+```
+
+Then install daily 2:00 AM IST cron via `crontab -e`:
 ```cron
-0 2 * * * /opt/iqra-sms/scripts/backup.sh >> /var/log/iqra-backup.log 2>&1
+0 2 * * * /opt/iqra-sms/ops/backup_all.sh >> /var/log/iqra-backup.log 2>&1
 ```
-
-Optional cloud sync is supported if `b2` CLI is installed and configured.
-
-## 6) Zero-downtime migration checklist
-
-1. Freeze risky changes Friday afternoon.
-2. Take final DB backup on existing host.
-3. Restore latest backup on VPS and run smoke tests.
-4. Lower DNS TTL before cutover.
-5. Switch DNS to VPS.
-6. Validate login, student list, fees, marks, and payment webhook.
-7. Keep old host on standby for rollback window.

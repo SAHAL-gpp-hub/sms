@@ -158,38 +158,39 @@ def count_working_days_for_month(
 # Seed: Common Gujarat school holidays
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _standard_holidays_for_year(y1: int, y2: int) -> list[tuple[str, date, date, str]]:
-    """Derive standard Gujarat school calendar entries from academic year start/end years."""
+def _standard_holidays_for_year(y1: int, y2: int) -> list[tuple[str, date, date, str, str]]:
+    """Derive standard Gujarat school calendar entries from academic year start/end years.
+
+    Note: Lunar/variable festival dates are approximate placeholders derived from
+    the academic year and marked tentative so admins verify them before finalizing
+    attendance denominators.
+    """
+    tentative = "Tentative date — verify against the official school/GSEB calendar."
     return [
-        # (title, start_date, end_date, event_type)
-        ("Summer Vacation",         date(y1, 4, 15), date(y1, 6, 10), "holiday"),
-        ("Independence Day",        date(y1, 8, 15), date(y1, 8, 15), "holiday"),
-        ("Janmashtami",             date(y1, 8, 16), date(y1, 8, 16), "holiday"),
-        ("Gandhi Jayanti",          date(y1, 10, 2), date(y1, 10, 2), "holiday"),
-        ("Navratri",                date(y1, 10, 2), date(y1, 10, 11), "holiday"),
-        ("Diwali Vacation",         date(y1, 10, 20), date(y1, 10, 25), "holiday"),
-        ("Diwali",                  date(y1, 10, 20), date(y1, 10, 23), "holiday"),
-        ("Republic Day",            date(y2, 1, 26), date(y2, 1, 26), "holiday"),
-        ("Maha Shivratri",          date(y2, 2, 26), date(y2, 2, 26), "holiday"),
-        ("Holi",                    date(y2, 3, 3),  date(y2, 3, 4),  "holiday"),
-        ("Annual Exam Period",      date(y2, 3, 1),  date(y2, 3, 31), "exam_period"),
-        ("Term 1",                  date(y1, 6, 11), date(y1, 10, 18), "term_start"),
-        ("Term 2",                  date(y1, 11, 1), date(y2, 3, 31), "term_start"),
+        # (title, start_date, end_date, event_type, description)
+        ("Summer Vacation",    date(y1, 4, 15), date(y1, 6, 10), "holiday",     "Approximate window — adjust to school schedule."),
+        ("Independence Day",   date(y1, 8, 15), date(y1, 8, 15), "holiday",     "Fixed national holiday."),
+        ("Janmashtami",        date(y1, 8, 16), date(y1, 8, 16), "holiday",     tentative),
+        ("Gandhi Jayanti",     date(y1, 10, 2), date(y1, 10, 2), "holiday",     "Fixed national holiday."),
+        ("Navratri",           date(y1, 10, 2), date(y1, 10, 11), "holiday",    tentative),
+        ("Diwali Vacation",    date(y1, 10, 20), date(y1, 10, 25), "holiday",   tentative),
+        ("Republic Day",       date(y2, 1, 26), date(y2, 1, 26), "holiday",     "Fixed national holiday."),
+        ("Maha Shivratri",     date(y2, 2, 26), date(y2, 2, 26), "holiday",     tentative),
+        ("Holi",               date(y2, 3, 3),  date(y2, 3, 4),  "holiday",     tentative),
+        ("Annual Exam Period", date(y2, 3, 1),  date(y2, 3, 31), "exam_period", "Approximate exam period — adjust to school schedule."),
+        ("Term 1",             date(y1, 6, 11), date(y1, 10, 18), "term_start", "Approximate term boundary."),
+        ("Term 2",             date(y1, 11, 1), date(y2, 3, 31), "term_start",  "Approximate term boundary."),
     ]
-
-
-GUJARAT_STANDARD_HOLIDAYS_2025_26 = _standard_holidays_for_year(2025, 2026)
 
 
 def seed_standard_holidays(db: Session, academic_year_id: int) -> int:
     """Seeds standard Gujarat school holidays derived from the target academic year dates."""
     year = db.query(AcademicYear).filter_by(id=academic_year_id).first()
-    y1 = year.start_date.year if year and year.start_date else 2025
-    y2 = year.end_date.year if year and year.end_date and year.end_date.year > y1 else y1 + 1
+    if not year or not year.start_date:
+        raise ValueError(f"Academic year {academic_year_id} not found or missing start_date")
+    y1 = year.start_date.year
+    y2 = year.end_date.year if year.end_date and year.end_date.year > y1 else y1 + 1
 
-    # L4 fix: batch-check existing titles in one query instead of one per
-    # holiday. Note: we check (academic_year_id, title) which is sufficient
-    # for dedup — start_date is unique per title within a year.
     existing = {
         row[0]
         for row in db.query(AcademicCalendar.title)
@@ -197,7 +198,7 @@ def seed_standard_holidays(db: Session, academic_year_id: int) -> int:
         .all()
     }
     created = 0
-    for title, start, end, etype in _standard_holidays_for_year(y1, y2):
+    for title, start, end, etype, description in _standard_holidays_for_year(y1, y2):
         if title not in existing:
             db.add(AcademicCalendar(
                 academic_year_id   = academic_year_id,
@@ -205,6 +206,7 @@ def seed_standard_holidays(db: Session, academic_year_id: int) -> int:
                 title              = title,
                 start_date         = start,
                 end_date           = end,
+                description        = description,
                 affects_attendance = (etype == "holiday"),
             ))
             created += 1

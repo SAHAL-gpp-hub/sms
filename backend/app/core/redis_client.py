@@ -83,26 +83,43 @@ class _RedisClient:
 
     def __init__(self) -> None:
         self._redis: Any = None
+        self._redis_url: str | None = None
         self._fallback = _InMemoryStore()
         self._warned = False
         self._connected = False
+        self._retry_after: float = 0.0
+        self._retry_cooldown_seconds: float = 30.0
 
     def connect(self, redis_url: str | None) -> None:
         """Call this once during app startup."""
+        self._redis_url = redis_url
         if not redis_url:
             logger.info("REDIS_URL not set — using in-memory fallback for caching.")
             return
+        self._try_connect()
+
+    def _try_connect(self) -> None:
+        if not self._redis_url:
+            return
         try:
             import redis as _redis_lib
-            client = _redis_lib.from_url(redis_url, decode_responses=True, socket_connect_timeout=2)
+            client = _redis_lib.from_url(self._redis_url, decode_responses=True, socket_connect_timeout=2)
             client.ping()
             self._redis = client
             self._connected = True
-            logger.info("Redis connected: %s", redis_url.split("@")[-1])
+            self._warned = False
+            self._retry_after = 0.0
+            logger.info("Redis connected: %s", self._redis_url.split("@")[-1])
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Redis unavailable (%s) — using in-memory fallback for caching.", exc)
+            self._connected = False
+            self._retry_after = time.monotonic() + self._retry_cooldown_seconds
+            if not self._warned:
+                logger.warning("Redis unavailable (%s) — using in-memory fallback for caching.", exc)
+                self._warned = True
 
     def _backend(self):
+        if not self._connected and self._redis_url and time.monotonic() >= self._retry_after:
+            self._try_connect()
         return self._redis if self._connected else self._fallback
 
     # ── Public interface ──────────────────────────────────────────────────
@@ -161,10 +178,10 @@ class _RedisClient:
 
     def _log_redis_error(self, exc: Exception) -> None:
         if not self._warned:
-            logger.warning("Redis error — falling back to in-memory store: %s", exc)
+            logger.warning("Redis error — falling back to in-memory store (will retry in %ss): %s", int(self._retry_cooldown_seconds), exc)
             self._warned = True
-        # Reset connected flag so future calls go to fallback
         self._connected = False
+        self._retry_after = time.monotonic() + self._retry_cooldown_seconds
 
 
 # Singleton — import and use this everywhere

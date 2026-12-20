@@ -355,6 +355,8 @@ def send_sms(phone: str, message: str) -> dict:
         "country": "91",
         "sms": [{"message": message, "to": [destination]}],
     }
+    if settings.MSG91_TEMPLATE_ID:
+        payload["DLT_TE_ID"] = settings.MSG91_TEMPLATE_ID
     headers = {"authkey": settings.MSG91_AUTH_KEY, "Content-Type": "application/json"}
     with httpx.Client(timeout=10.0) as client:
         response = client.post("https://api.msg91.com/api/v2/sendsms", json=payload, headers=headers)
@@ -809,8 +811,7 @@ def process_pending_notifications_once(limit: int = 20) -> None:
 async def run_notification_worker(stop_event: asyncio.Event) -> None:
     while not stop_event.is_set():
         try:
-            with SessionLocal() as db:
-                process_pending_notifications(db)
+            await asyncio.to_thread(process_pending_notifications_once, 20)
         except Exception as exc:
             logger.exception("Notification worker failed: %s", exc)
         try:

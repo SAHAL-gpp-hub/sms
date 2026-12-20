@@ -101,6 +101,16 @@ def run_startup_migrations() -> None:
     alembic_cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(BACKEND_ROOT / "migrations"))
     alembic_cfg.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+    if engine.dialect.name == "postgresql":
+        from sqlalchemy import text
+        with engine.connect() as conn:
+            conn.execute(text("SELECT pg_advisory_lock(41009)"))
+            try:
+                command.upgrade(alembic_cfg, "head")
+            finally:
+                conn.execute(text("SELECT pg_advisory_unlock(41009)"))
+                conn.commit()
+        return
     command.upgrade(alembic_cfg, "head")
 
 
@@ -139,8 +149,17 @@ async def cleanup_expired_token_blocklist(stop_event: asyncio.Event) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if not settings.SECRET_KEY or "change-this" in settings.SECRET_KEY:
-        raise RuntimeError("SECRET_KEY not configured; set a strong random value in .env")
+    secret = (settings.SECRET_KEY or "").strip()
+    if (
+        not secret
+        or len(secret) < 32
+        or "change-this" in secret.lower()
+        or "change_me" in secret.lower()
+    ):
+        raise RuntimeError(
+            "SECRET_KEY is missing, weak (< 32 chars), or still a placeholder; "
+            "generate a strong 64-char hex value in .env."
+        )
 
     # Connect Redis (PERF-04/05/06); falls back to in-memory if REDIS_URL absent.
     redis_client.connect(settings.REDIS_URL)
@@ -220,6 +239,9 @@ app = FastAPI(
     version="2.0.0",
     description="SMS for Iqra English Medium School — Palanpur, Gujarat",
     lifespan=lifespan,
+    docs_url="/docs" if settings.ENABLE_DOCS else None,
+    redoc_url="/redoc" if settings.ENABLE_DOCS else None,
+    openapi_url="/openapi.json" if settings.ENABLE_DOCS else None,
     swagger_ui_parameters={"displayRequestDuration": True, "persistAuthorization": True},
 )
 
@@ -368,7 +390,7 @@ def root():
 @app.get("/health")
 def health():
     db_ok = check_db_connection()
-    return {
+    payload = {
         "status":       "ok" if db_ok else "degraded",
         "db_connected": db_ok,
         "message": (
@@ -377,6 +399,7 @@ def health():
             else "Database unreachable. Check DATABASE_URL."
         ),
     }
+    return JSONResponse(status_code=200 if db_ok else 503, content=payload)
 
 
 @app.get("/health/live")
@@ -387,7 +410,7 @@ def health_live():
 @app.get("/health/ready")
 def health_ready():
     db_ok = check_db_connection()
-    return {
+    payload = {
         "status": "ok" if db_ok else "degraded",
         "db_connected": db_ok,
         "message": (
@@ -396,6 +419,7 @@ def health_ready():
             else "Database unreachable. Check DATABASE_URL."
         ),
     }
+    return JSONResponse(status_code=200 if db_ok else 503, content=payload)
 
 
 @app.api_route("/api/v1/internal/heartbeat", methods=["GET", "POST"])
@@ -411,11 +435,16 @@ def scheduled_heartbeat(request: Request):
         return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
 
     db_ok = check_db_connection()
+    if not db_ok:
+        return JSONResponse(
+            status_code=503,
+            content={"status": "degraded", "db_connected": False, "detail": "Database unreachable."},
+        )
     cleaned_blocklist, cleaned_resets = _cleanup_expired_tokens_once()
     process_pending_notifications_once(limit=20)
     return {
-        "status": "ok" if db_ok else "degraded",
-        "db_connected": db_ok,
+        "status": "ok",
+        "db_connected": True,
         "cleaned_blocklist": cleaned_blocklist,
         "cleaned_resets": cleaned_resets,
     }

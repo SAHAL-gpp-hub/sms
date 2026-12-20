@@ -161,7 +161,7 @@ def render_defaulter_report(
         defaulters=defaulters,
         grouped=grouped,
         scope_label=scope_label,
-        academic_year=year.label if year else "2025-26",
+        academic_year=year.label if year else "—",
         total_outstanding=total_outstanding,
         total_collected=total_collected,
         total_due=total_due,
@@ -222,7 +222,7 @@ def render_result_report(db: Session, exam_id: int, class_id: int) -> bytes:
         subjects=subject_names,
         class_name=cls.name if cls else "—",
         exam_name=exam.name if exam else "Exam",
-        academic_year=year.label if year else "2025-26",
+        academic_year=year.label if year else "—",
         generated_date=date.today().strftime("%d %B %Y"),
         logo_src=_logo_b64(),
     )

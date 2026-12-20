@@ -47,7 +47,17 @@ def _run_yearend_promotion_job(job_id: int) -> None:
                     roll_strategy=payload.get("roll_strategy", "sequential"),
                     force=payload.get("force", False),
                 )
-                results.append({"class_id": class_id, "status": "completed", "result": result})
+                class_status = "completed" if result.get("success", True) else "failed"
+                err_msg = None
+                if class_status == "failed":
+                    err_count = len(result.get("errors") or [])
+                    err_msg = f"{err_count} student(s) failed during promotion — inspect result details."
+                results.append({
+                    "class_id": class_id,
+                    "status": class_status,
+                    "result": result,
+                    **({"error": err_msg} if err_msg else {}),
+                })
             except Exception as exc:
                 results.append({"class_id": class_id, "status": "failed", "error": str(exc)})
                 if total == 1:

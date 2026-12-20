@@ -9,7 +9,7 @@ on:
         type: choice
         options: [staging, production]
       image_tag:
-        description: "Docker image tag to deploy (for example: main-2026-05-10)"
+        description: "Release tag to deploy (for example: main-2026-12-20)"
         required: true
         type: string
 
@@ -30,7 +30,7 @@ jobs:
             docker-compose.yml \
             docker-compose.dev.yml \
             docker-compose.prod.yml \
-            nginx.conf \
+            nginx.conf.template \
             backend \
             frontend \
             ops
@@ -57,12 +57,17 @@ jobs:
           script: |
             set -euo pipefail
             cd "$APP_PATH"
-            mkdir -p releases/current releases/previous
+            mkdir -p shared/uploads/homework shared/backups releases/current releases/previous
+            test -f shared/.env || { echo "ERROR: Missing $APP_PATH/shared/.env"; exit 1; }
             rm -rf releases/previous/*
             cp -a releases/current/. releases/previous/ 2>/dev/null || true
+            rm -rf releases/current/*
             tar -xzf sms-release.tar.gz -C releases/current
+            ln -sfn "$APP_PATH/shared/.env" releases/current/.env
+            ln -sfn "$APP_PATH/shared/uploads" releases/current/uploads
+            ln -sfn "$APP_PATH/shared/backups" releases/current/backups
             cd releases/current
-            IMAGE_TAG="$IMAGE_TAG" docker compose up -d --build
+            IMAGE_TAG="$IMAGE_TAG" docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 
       - name: Health check and rollback on failure
         uses: appleboy/ssh-action@v1.0.3
@@ -75,8 +80,16 @@ jobs:
           envs: APP_PATH
           script: |
             set -euo pipefail
-            cd "$APP_PATH/releases/current"
-            if curl -sf http://localhost:8000/health > /dev/null; then
+            check_ready() {
+              for i in $(seq 1 30); do
+                if docker exec sms_backend python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)" >/dev/null 2>&1; then
+                  return 0
+                fi
+                sleep 2
+              done
+              return 1
+            }
+            if check_ready; then
               echo "Health check passed"
               exit 0
             fi
@@ -85,8 +98,10 @@ jobs:
             rm -rf releases/current/*
             cp -a releases/previous/. releases/current/
             cd releases/current
-            docker compose up -d --build
-            curl -sf http://localhost:8000/health > /dev/null
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+            check_ready
+            echo "Rollback completed and backend is healthy."
+            exit 1
 
       - name: Deployment summary
         run: |

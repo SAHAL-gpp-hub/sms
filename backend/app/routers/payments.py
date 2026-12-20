@@ -211,7 +211,12 @@ async def razorpay_webhook(request: Request, db: Session = Depends(get_db)):
         body,
         request.headers.get("X-Razorpay-Signature"),
     )
-    payload = json.loads(body)
+    try:
+        payload = json.loads(body)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid webhook JSON payload") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Webhook payload must be a JSON object")
     event = payload.get("event")
     if event == "payment.captured":
         entity = payload.get("payload", {}).get("payment", {}).get("entity", {})

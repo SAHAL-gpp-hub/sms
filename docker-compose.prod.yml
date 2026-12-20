@@ -1,19 +1,33 @@
+# docker-compose.prod.yml — Production overrides (Hostinger KVM2 / VPS)
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Requires DOMAIN_NAME in .env and valid Let's Encrypt certs under:
+#   /etc/letsencrypt/live/${DOMAIN_NAME}/{fullchain,privkey}.pem
+
 services:
   db:
-    ports: []
     restart: always
 
   backend:
-    ports: []
     restart: always
     environment:
       REGISTRATION_ENABLED: "false"
       DB_ECHO: "false"
+      ENABLE_DOCS: "false"
+      REFRESH_COOKIE_SECURE: "true"
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
 
   frontend:
     ports:
       - "80:80"
       - "443:443"
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME:?Set DOMAIN_NAME in .env (e.g. yourdomain.in)}
+      NGINX_ENVSUBST_FILTER: "^DOMAIN_NAME$$"
     volumes:
+      - ./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro
+      - /var/www/certbot:/var/www/certbot:ro
     restart: always
