@@ -185,21 +185,30 @@ def apply_fee_plan(
         class_ids = fee_service.get_same_standard_class_ids(db, data.class_id, data.academic_year_id)
         for item in data.items:
             for class_id in class_ids:
-                fee_service.create_fee_structure(db, FeeStructureCreate(
-                    class_id=class_id,
-                    fee_head_id=item.fee_head_id,
-                    amount=item.amount,
-                    due_date=item.due_date,
-                    academic_year_id=data.academic_year_id,
-                ))
+                fee_service.create_fee_structure(
+                    db,
+                    FeeStructureCreate(
+                        class_id=class_id,
+                        fee_head_id=item.fee_head_id,
+                        amount=item.amount,
+                        due_date=item.due_date,
+                        academic_year_id=data.academic_year_id,
+                    ),
+                    commit=False,
+                )
         assigned = sum(
-            fee_service.assign_fees_to_class(db, class_id, data.academic_year_id)
+            fee_service.assign_fees_to_class(db, class_id, data.academic_year_id, commit=False)
             for class_id in class_ids
         )
+        db.commit()
         _invalidate_fee_caches()
         return {**preview, "assigned": assigned}
     except ValueError as exc:
+        db.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception:
+        db.rollback()
+        raise
 
 
 @router.delete("/structure/{fs_id}")

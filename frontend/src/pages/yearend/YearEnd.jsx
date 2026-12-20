@@ -122,8 +122,9 @@ const YE_CSS = `
   }
 
   /* Scrollable table wrapper */
-  .ye-table-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; }
-  .ye-table-wrap::-webkit-scrollbar { height:3px; }
+  .ye-table-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:thin; }
+  .ye-table-wrap::-webkit-scrollbar { height:6px; }
+  .ye-table-wrap::-webkit-scrollbar-thumb { background:var(--gray-300); border-radius:999px; }
 `
 
 if (typeof document !== 'undefined' && !document.getElementById('ye-css')) {

@@ -232,9 +232,16 @@ def render_result_report(db: Session, exam_id: int, class_id: int) -> bytes:
     return pdf
 
 
-def render_tc_pdf(db: Session, student_id: int, reason: str, conduct: str) -> bytes:
+def render_tc_pdf(
+    db: Session,
+    student_id: int,
+    reason: str,
+    conduct: str,
+    *,
+    persist: bool = True,
+) -> bytes:
     from app.services.yearend_service import get_tc_data
-    data = get_tc_data(db, student_id, reason, conduct)
+    data = get_tc_data(db, student_id, reason, conduct, persist=persist)
     if not data:
         return None
 

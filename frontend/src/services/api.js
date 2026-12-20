@@ -757,6 +757,7 @@ export const paymentAPI = {
 // ── Notifications ────────────────────────────────────────────────────────────
 export const notificationAPI = {
   list: (params = {}) => api.get('/notifications', { params }),
+  stats: (params = {}) => api.get('/notifications/stats', { params }),
   previewFeeReminders: (academicYearId, classId) =>
     api.post('/notifications/preview/fee-reminders', null, {
       params: {

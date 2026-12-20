@@ -141,7 +141,7 @@ export default function HomeworkForm() {
       <form onSubmit={handleSubmit}>
         <SectionPanel title="Assignment Information">
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
-            <Field label="Class *" required>
+            <Field label="Class" required>
               <Select value={classId} onChange={(e) => { setClassId(e.target.value); setSubjectId(''); }} required disabled={isEdit}>
                 <option value="">Select Class</option>
                 {(classesQuery.data || []).map((c) => (
@@ -152,7 +152,7 @@ export default function HomeworkForm() {
               </Select>
             </Field>
 
-            <Field label="Subject *" required>
+            <Field label="Subject" required>
               <Select value={subjectId} onChange={(e) => setSubjectId(e.target.value)} required disabled={!classId || isEdit}>
                 <option value="">Select Subject</option>
                 {(subjectsQuery.data || []).map((s) => (
@@ -161,7 +161,7 @@ export default function HomeworkForm() {
               </Select>
             </Field>
 
-            <Field label="Due Date *" required>
+            <Field label="Due Date" required>
               <input
                 type="date"
                 className="input"
@@ -201,7 +201,7 @@ export default function HomeworkForm() {
           </div>
 
           <div style={{ marginTop: 16 }}>
-            <Field label="Title *" required>
+            <Field label="Title" required>
               <input
                 type="text"
                 className="input"

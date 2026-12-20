@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -9,10 +9,16 @@ from app.services import import_service
 router = APIRouter(prefix='/api/v1/imports', tags=['Imports'])
 
 XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+MAX_IMPORT_BYTES = 10 * 1024 * 1024  # 10 MB safety cap before spreadsheet parsing
 
 
 async def _read_upload(file: UploadFile) -> tuple[str, bytes]:
-    contents = await file.read()
+    contents = await file.read(MAX_IMPORT_BYTES + 1)
+    if len(contents) > MAX_IMPORT_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Import file exceeds the {MAX_IMPORT_BYTES // (1024 * 1024)} MB limit.",
+        )
     return file.filename or 'students.csv', contents
 
 
@@ -69,7 +75,7 @@ async def commit_students_import(
 
 @router.get('/students/batches')
 def list_students_import_batches(
-    limit: int = 10,
+    limit: int = Query(10, ge=1, le=100),
     db: Session = Depends(get_db),
     _: CurrentUser = Depends(require_role('admin')),
 ):

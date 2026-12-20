@@ -46,8 +46,9 @@ def fingerprint(value: str) -> str:
 
 
 def hash_otp(activation_id: str, otp: str) -> str:
+    key = settings.OTP_HMAC_KEY or settings.SECRET_KEY
     material = f"{activation_id}:{otp}".encode("utf-8")
-    return hmac.new(settings.SECRET_KEY.encode("utf-8"), material, hashlib.sha256).hexdigest()
+    return hmac.new(key.encode("utf-8"), material, hashlib.sha256).hexdigest()
 
 
 def hash_invite_token(raw_token: str) -> str:

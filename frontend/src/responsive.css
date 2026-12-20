@@ -88,14 +88,38 @@
 
 /* ── Table responsiveness ─────────────────────────────────────────────── */
 
-.table-scroll-wrapper {
-    overflow-x: auto;
+.table-scroll-wrapper,
+div:has(> table.data-table) {
+    scrollbar-width: thin;
     -webkit-overflow-scrolling: touch;
-    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 
-.table-scroll-wrapper::-webkit-scrollbar {
-    height: 4px;
+.table-scroll-wrapper::-webkit-scrollbar,
+.ye-table-wrap::-webkit-scrollbar,
+div:has(> table.data-table)::-webkit-scrollbar {
+    height: 6px;
+}
+
+.table-scroll-wrapper::-webkit-scrollbar-thumb,
+.ye-table-wrap::-webkit-scrollbar-thumb,
+div:has(> table.data-table)::-webkit-scrollbar-thumb {
+    background: var(--gray-300);
+    border-radius: var(--radius-full);
+}
+
+@media (max-width: 768px) {
+    .table-scroll-wrapper,
+    .ye-table-wrap,
+    div:has(> table.data-table) {
+        background:
+            linear-gradient(to right, var(--surface-0) 30%, rgba(255,255,255,0)) left center,
+            linear-gradient(to left, var(--surface-0) 30%, rgba(255,255,255,0)) right center,
+            radial-gradient(farthest-side at 0 50%, rgba(15,23,42,0.12), rgba(15,23,42,0)) left center,
+            radial-gradient(farthest-side at 100% 50%, rgba(15,23,42,0.12), rgba(15,23,42,0)) right center;
+        background-repeat: no-repeat;
+        background-size: 24px 100%, 24px 100%, 10px 100%, 10px 100%;
+        background-attachment: local, local, scroll, scroll;
+    }
 }
 
 
@@ -152,6 +176,9 @@
 @media (max-width: 640px) {
     .page-header {
         margin-bottom: 16px;
+    }
+    .page-header-actions {
+        width: 100%;
     }
     .page-title {
         font-size: 18px;

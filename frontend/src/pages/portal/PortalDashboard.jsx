@@ -73,7 +73,7 @@ function Shimmer({ h = '80px' }) {
 }
 
 export default function PortalDashboard() {
-  const { role, profile, children, selectedChildId } = usePortalContext()
+  const { role, profile, children, selectedChildId, setSelectedChildId } = usePortalContext()
   const isParent = role === 'parent'
 
   const [results,    setResults]    = useState(null)
@@ -231,13 +231,21 @@ export default function PortalDashboard() {
                     const color  = colors[i % colors.length]
                     const active = c.id === selectedChildId
                     return (
-                      <div key={c.id} style={{
-                        display: 'flex', alignItems: 'center', gap: '8px',
-                        padding: '8px 12px', borderRadius: '10px',
-                        background: active ? color + '10' : '#f8fafc',
-                        border: `1.5px solid ${active ? color : '#e2e8f0'}`,
-                        flex: '1 0 calc(50% - 4px)', minWidth: 0,
-                      }}>
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setSelectedChildId?.(c.id)}
+                        aria-pressed={active}
+                        style={{
+                          display: 'flex', alignItems: 'center', gap: '8px',
+                          padding: '8px 12px', borderRadius: '10px',
+                          background: active ? color + '10' : '#f8fafc',
+                          border: `1.5px solid ${active ? color : '#e2e8f0'}`,
+                          flex: '1 0 calc(50% - 4px)', minWidth: 0,
+                          cursor: 'pointer', textAlign: 'left',
+                          fontFamily: 'inherit', touchAction: 'manipulation',
+                        }}
+                      >
                         <div style={{
                           width: '30px', height: '30px', borderRadius: '8px',
                           background: `linear-gradient(135deg,${color},${color}bb)`,
@@ -251,7 +259,7 @@ export default function PortalDashboard() {
                           <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 600 }}>{c.class_label || 'Class not assigned'}</div>
                         </div>
                         {active && <div style={{ width: '6px', height: '6px', borderRadius: '50%', background: color, flexShrink: 0, marginLeft: 'auto' }} />}
-                      </div>
+                      </button>
                     )
                   })}
                 </div>

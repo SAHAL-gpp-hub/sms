@@ -270,8 +270,7 @@ export default function ActivateAccount() {
   return (
     <>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;0,800;1,700&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600;9..40,700&display=swap');
-        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        .act, .act *, .act *::before, .act *::after { box-sizing: border-box; }
 
         @keyframes spin    { to { transform: rotate(360deg); } }
         @keyframes fadeUp  { from { opacity:0; transform:translateY(20px); } to { opacity:1; transform:translateY(0); } }
@@ -444,7 +443,7 @@ export default function ActivateAccount() {
 
         /* Role tabs */
         .act-tabs-label { font-size:12px; font-weight:700; color:#374151; margin-bottom:10px; display:block; }
-        .act-tabs { display:grid; grid-template-columns:1fr 1fr; background:#f3f4f6; padding:4px; border-radius:14px; margin-bottom:24px; gap:4px; border:1px solid #e9eaec; }
+        .act-tabs { display:grid; grid-template-columns:1fr; background:#f3f4f6; padding:4px; border-radius:14px; margin-bottom:24px; gap:4px; border:1px solid #e9eaec; }
         .act-tab { display:flex; align-items:center; justify-content:center; gap:8px; padding:13px 8px; font-size:13.5px; font-weight:700; color:#9ca3af; background:transparent; border:none; border-radius:10px; cursor:pointer; transition:color .2s,background .2s; }
         .act-tab:hover:not(.act-tab--active) { color:#374151; background:rgba(255,255,255,0.5); }
         .act-tab--active { background:#fff; color:#0e3e26; box-shadow:0 2px 8px rgba(14,62,38,0.1),0 1px 2px rgba(14,62,38,0.06); }
@@ -497,7 +496,7 @@ export default function ActivateAccount() {
         }
         @media (max-width: 768px) {
           .act { flex-direction: column; overflow-y: auto; }
-          .dots-grid { display: none; }
+          .act-dots-grid { display: none; }
           .act-left {
             width: 100%;
             min-height: unset;

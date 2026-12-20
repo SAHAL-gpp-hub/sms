@@ -195,9 +195,10 @@ function ChartsSection({ defaulters, monthlyData, selectedMonth, onMonthChange, 
   const totalBilled      = summary.total_due    ?? defaulters.reduce((s, d) => s + (d.total_due  || 0), 0)
   const totalOutstanding = totalBilled - totalCollected
   const donutData = [
-    { name: 'Collected',   value: totalCollected   },
-    { name: 'Outstanding', value: totalOutstanding },
+    { name: 'Collected',   value: totalCollected,   color: DONUT_COLORS[0] },
+    { name: 'Outstanding', value: totalOutstanding, color: DONUT_COLORS[1] },
   ]
+  const activeDonutData = donutData.filter(d => d.value > 0)
   const collectionPct = totalCollected + totalOutstanding > 0
     ? ((totalCollected / (totalCollected + totalOutstanding)) * 100).toFixed(1)
     : 0
@@ -249,8 +250,8 @@ function ChartsSection({ defaulters, monthlyData, selectedMonth, onMonthChange, 
         No payment data for {MONTHS[selectedMonth - 1]}
       </div>
     ) : (
-      <ResponsiveContainer width="100%" height={isMobile ? 180 : 200}>
-        <AreaChart data={monthlyData} margin={{ top:4, right: isMobile ? 0 : 16, left: isMobile ? -16 : 0, bottom:0 }}>
+      <ResponsiveContainer width="100%" height={isMobile ? 190 : 210}>
+        <AreaChart data={monthlyData} margin={{ top: 8, right: isMobile ? 12 : 16, left: isMobile ? 0 : 4, bottom: 0 }}>
           <defs>
             <linearGradient id="collectGrad" x1="0" y1="0" x2="0" y2="1">
               <stop offset="5%"  stopColor={MONTH_LINE_COLOR} stopOpacity={0.18} />
@@ -270,7 +271,7 @@ function ChartsSection({ defaulters, monthlyData, selectedMonth, onMonthChange, 
             tick={{ fontSize: isMobile ? 10 : 11, fill:'var(--text-tertiary)' }}
             tickLine={false}
             axisLine={false}
-            width={isMobile ? 38 : 52}
+            width={isMobile ? 48 : 56}
           />
           <Tooltip content={<ChartTooltip />} />
           <Area
@@ -293,16 +294,16 @@ function ChartsSection({ defaulters, monthlyData, selectedMonth, onMonthChange, 
     <ResponsiveContainer width={isMobile ? '45%' : '100%'} height={isMobile ? 140 : 180}>
       <PieChart>
         <Pie
-          data={donutData}
+          data={activeDonutData.length ? activeDonutData : [{ name: 'No billing', value: 1, color: '#e2e8f0' }]}
           cx="50%"
           cy="50%"
           innerRadius={isMobile ? 38 : 52}
           outerRadius={isMobile ? 56 : 72}
-          paddingAngle={3}
+          paddingAngle={activeDonutData.length > 1 ? 3 : 0}
           dataKey="value"
           startAngle={90}
           endAngle={-270}
-          minAngle={4}
+          minAngle={activeDonutData.length > 1 ? 4 : 0}
           labelLine={false}
           label={({ cx, cy }) => (
             totalCollected + totalOutstanding > 0 ? (
@@ -317,11 +318,11 @@ function ChartsSection({ defaulters, monthlyData, selectedMonth, onMonthChange, 
             ) : null
           )}
         >
-          {donutData.map((_, i) => (
-            <Cell key={i} fill={DONUT_COLORS[i]} />
+          {(activeDonutData.length ? activeDonutData : [{ color: '#e2e8f0' }]).map((entry, i) => (
+            <Cell key={i} fill={entry.color} />
           ))}
         </Pie>
-        <Tooltip formatter={(v) => fmtINR(v)} />
+        <Tooltip formatter={(v) => (activeDonutData.length ? fmtINR(v) : '₹0')} />
       </PieChart>
     </ResponsiveContainer>
   )
@@ -589,6 +590,7 @@ export default function Defaulters() {
         <div style={{
           display: 'flex',
           flexDirection: 'row',
+          flexWrap: 'wrap',
           alignItems: 'center',
           gap: 8,
           marginBottom: 12,
@@ -598,7 +600,7 @@ export default function Defaulters() {
             onChange={e => setClassFilter(e.target.value)}
             options={classOptions}
             placeholder="All Classes"
-            style={{ flex: 1, minWidth: 0 }}
+            style={{ flex: '1 1 180px', minWidth: 160 }}
           />
           <Select
             value={yearFilter}
@@ -606,7 +608,7 @@ export default function Defaulters() {
             options={yearOptions}
             placeholder="All Years"
             disabled
-            style={{ flex: 1, minWidth: 0 }}
+            style={{ flex: '1 1 180px', minWidth: 160, whiteSpace: 'nowrap' }}
           />
           {classFilter && (
             <button className="btn btn-ghost btn-sm" onClick={() => setClassFilter('')}>Clear</button>
@@ -633,7 +635,16 @@ export default function Defaulters() {
             />
           </div>
         ) : (
-          <ChartsSection
+          <>
+            <div style={{
+              marginBottom: 12, padding: '10px 14px',
+              border: '1px solid var(--brand-200)', borderRadius: 10,
+              background: 'var(--brand-50)', color: 'var(--brand-700)',
+              fontSize: '12.5px', fontWeight: 600,
+            }}>
+              Showing school-wide collection summary. Select a specific class above to view and export individual defaulters.
+            </div>
+            <ChartsSection
             defaulters={defaulters}
             monthlyData={monthlyQuery.data || []}
             selectedMonth={selectedMonth}
@@ -647,6 +658,7 @@ export default function Defaulters() {
             kpiBilled={kpiBilled}
             kpiCollected={kpiCollected}
           />
+          </>
         )
       ) : (
         /* ── CLASS SELECTED: KPI + table/cards ───────────────────────── */

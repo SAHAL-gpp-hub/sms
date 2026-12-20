@@ -394,7 +394,7 @@ function WeeklyAttendanceChart({ data, isLoading, isError, onRetry, classLabel, 
       ) : (
         <div style={{ width: '100%', height: 220 }}>
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={chartData} margin={{ top: 10, right: 12, left: -4, bottom: 0 }}>
+            <AreaChart data={chartData} margin={{ top: 14, right: 20, left: 6, bottom: 0 }}>
               <defs>
                 <linearGradient id="weeklyAttendanceFill" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.28} />
@@ -437,7 +437,7 @@ function WeeklyAttendanceChart({ data, isLoading, isError, onRetry, classLabel, 
                 tick={{ fontSize: 11, fill: 'var(--text-tertiary)' }}
                 axisLine={false}
                 tickLine={false}
-                width={34}
+                width={42}
               />
               <RechartsTooltip content={<WeeklyAttendanceTooltip />} />
               <ReferenceLine

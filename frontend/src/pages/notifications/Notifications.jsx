@@ -564,6 +564,7 @@ function FilterSheet({ open, filters, setFilters, onClose }) {
 
 export default function Notifications() {
   const [allRows, setAllRows] = useState([])
+  const [summaryStats, setSummaryStats] = useState(null)
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [hasMore, setHasMore] = useState(false)
@@ -583,15 +584,22 @@ export default function Notifications() {
   const load = useCallback((pageNumber = page) => {
     const offset = (pageNumber - 1) * PAGE_SIZE
     setLoading(true)
-    notificationAPI.list({ ...apiFilters, offset })
-      .then(r => {
-        const nextRows = r.data || []
+    const statsParams = {}
+    if (filters.notification_type) statsParams.notification_type = filters.notification_type
+    if (filters.channel) statsParams.channel = filters.channel
+    Promise.all([
+      notificationAPI.list({ ...apiFilters, offset }),
+      notificationAPI.stats(statsParams),
+    ])
+      .then(([listRes, statsRes]) => {
+        const nextRows = listRes.data || []
         setAllRows(nextRows)
         setHasMore(nextRows.length === PAGE_SIZE)
+        if (statsRes?.data) setSummaryStats(statsRes.data)
       })
       .catch(err => toast.error(extractError(err)))
       .finally(() => setLoading(false))
-  }, [apiFilters, page])
+  }, [apiFilters, filters.channel, filters.notification_type, page])
 
   useEffect(() => { load() }, [load])
 
@@ -604,12 +612,12 @@ export default function Notifications() {
     return allRows
   }, [allRows])
 
-  const stats = useMemo(() => ({
+  const stats = useMemo(() => summaryStats || ({
     total: allRows.length,
     sent: allRows.filter(r => r.status === 'sent').length,
     queued: allRows.filter(r => queuedStatuses.has(r.status)).length,
     failed: allRows.filter(r => r.status === 'failed').length,
-  }), [allRows])
+  }), [allRows, summaryStats])
 
   const activeFilterCount = [filters.notification_type, filters.channel].filter(Boolean).length
   const groups = groupedRows(rows)

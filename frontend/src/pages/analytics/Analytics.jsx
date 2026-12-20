@@ -194,8 +194,15 @@ export default function Analytics() {
                 </option>
               ))}
             </select>
-            <select className="input" value={activeExamId || ''} onChange={e => setExamId(Number(e.target.value) || null)}>
-              {visibleExamOptions.map(exam => <option key={exam.id} value={exam.id}>{exam.label}</option>)}
+            <select
+              className="input"
+              value={activeExamId || ''}
+              disabled={visibleExamOptions.length === 0}
+              onChange={e => setExamId(Number(e.target.value) || null)}
+            >
+              {visibleExamOptions.length === 0
+                ? <option value="">No exams available</option>
+                : visibleExamOptions.map(exam => <option key={exam.id} value={exam.id}>{exam.label}</option>)}
             </select>
           </div>
         )}
@@ -224,9 +231,9 @@ export default function Analytics() {
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="month" />
                   <YAxis />
-                  <Tooltip />
+                  <Tooltip formatter={(value) => [formatINR(value), 'Collected']} />
                   <Legend />
-                  <Line dataKey="collected" stroke="#2563eb" strokeWidth={2} />
+                  <Line dataKey="collected" name="Collected (₹)" stroke="#2563eb" strokeWidth={2} />
                 </LineChart>
               </ResponsiveContainer>
             </LazyChart>
@@ -241,9 +248,9 @@ export default function Analytics() {
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="class_name" />
                   <YAxis />
-                  <Tooltip />
+                  <Tooltip formatter={(value) => [`${value}%`, 'Avg %']} />
                   <Legend />
-                  <Bar dataKey="avg_percentage" fill="#16a34a" />
+                  <Bar dataKey="avg_percentage" name="Avg %" fill="#16a34a" />
                 </BarChart>
               </ResponsiveContainer>
             </LazyChart>
@@ -287,9 +294,9 @@ export default function Analytics() {
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="date" />
                   <YAxis domain={[0, 100]} />
-                  <Tooltip />
+                  <Tooltip formatter={(value) => [`${value}%`, 'Attendance %']} />
                   <Legend />
-                  <Area type="monotone" dataKey="attendance_pct" fill="#93c5fd" stroke="#2563eb" />
+                  <Area type="monotone" dataKey="attendance_pct" name="Attendance %" fill="#93c5fd" stroke="#2563eb" />
                 </AreaChart>
               </ResponsiveContainer>
             </LazyChart>

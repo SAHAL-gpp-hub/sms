@@ -94,8 +94,8 @@ def mark_attendance(
 @router.get("/monthly")
 def get_monthly_summary(
     class_id: int = Query(...),
-    year: int = Query(...),
-    month: int = Query(...),
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
     student_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(require_role("admin", "teacher", "parent")),

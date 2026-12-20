@@ -46,6 +46,26 @@ def _phone_for(student: Student) -> str | None:
     return student.guardian_phone or student.contact
 
 
+@router.get("/stats")
+def get_notification_stats(
+    notification_type: Optional[str] = Query(None),
+    channel: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    _: CurrentUser = Depends(require_role("admin")),
+):
+    query = db.query(NotificationLog.status, func.count(NotificationLog.id))
+    if notification_type:
+        query = query.filter(NotificationLog.notification_type == notification_type)
+    if channel:
+        query = query.filter(NotificationLog.channel == channel)
+    counts = dict(query.group_by(NotificationLog.status).all())
+    queued = sum(counts.get(s, 0) for s in ("queued", "pending", "retry", "sending"))
+    sent = counts.get("sent", 0)
+    failed = counts.get("failed", 0)
+    total = sum(counts.values())
+    return {"total": total, "sent": sent, "queued": queued, "failed": failed}
+
+
 @router.get("", response_model=list[NotificationLogOut])
 def list_notifications(
     notification_type: Optional[str] = Query(None),

@@ -1736,7 +1736,14 @@ def _ensure_tc_certificate(
     return cert
 
 
-def get_tc_data(db: Session, student_id: int, reason: str, conduct: str) -> Optional[dict]:
+def get_tc_data(
+    db: Session,
+    student_id: int,
+    reason: str,
+    conduct: str,
+    *,
+    persist: bool = True,
+) -> Optional[dict]:
     student = db.query(Student).filter(Student.id == student_id).first()
     if not student:
         return None
@@ -1744,13 +1751,19 @@ def get_tc_data(db: Session, student_id: int, reason: str, conduct: str) -> Opti
     cls  = db.query(Class).filter_by(id=student.class_id).first()
     year = db.query(AcademicYear).filter_by(id=student.academic_year_id).first()
 
-    cert = _ensure_tc_certificate(
-        db,
-        student_id,
-        reason=reason,
-        conduct=conduct,
-    )
-    tc_number = cert.tc_number
+    # Refresh existing official TC if one exists; for read-only previews (teachers),
+    # never insert a TransferCertificate row or consume a sequence number.
+    if not persist:
+        existing_cert = db.query(TransferCertificate).filter_by(student_id=student_id).first()
+        tc_number = existing_cert.tc_number if existing_cert else "PREVIEW"
+    else:
+        cert = _ensure_tc_certificate(
+            db,
+            student_id,
+            reason=reason,
+            conduct=conduct,
+        )
+        tc_number = cert.tc_number
 
     def fmt(d):
         return d.strftime("%d/%m/%Y") if d else "—"

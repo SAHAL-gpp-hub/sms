@@ -21,7 +21,8 @@ export default function AcademicYearContextBar() {
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: '12px',
+      flexWrap: 'wrap',
+      gap: '10px',
       padding: '10px 18px',
       borderBottom: '1px solid var(--border)',
       background: 'var(--surface)',
@@ -29,7 +30,7 @@ export default function AcademicYearContextBar() {
     }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
         <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-secondary)' }}>Academic year</span>
-        <strong style={{ fontSize: '14px' }}>
+        <strong style={{ fontSize: '14px', whiteSpace: 'nowrap' }}>
           {label}
           {isClosedYear && <span style={{ marginLeft: 8, color: 'var(--warning-700)' }}>Closed</span>}
         </strong>
@@ -38,7 +39,7 @@ export default function AcademicYearContextBar() {
         className="input"
         value={selectedYearId}
         onChange={event => setSelectedYearId(event.target.value)}
-        style={{ width: '180px', maxWidth: '45vw' }}
+        style={{ width: 'auto', minWidth: '155px', maxWidth: '100%', whiteSpace: 'nowrap' }}
         aria-label="Selected academic year"
       >
         {!selectedYearId && <option value="">Select year</option>}

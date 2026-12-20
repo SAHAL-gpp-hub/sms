@@ -118,7 +118,8 @@ def get_student_tc(
     current_user: CurrentUser = Depends(require_role("admin", "teacher")),
 ):
     ensure_student_access(db, current_user, student_id)
-    pdf = render_tc_pdf(db, student_id, reason, conduct)
+    # Teachers may preview a TC PDF, but only admins may persist an official TC number.
+    pdf = render_tc_pdf(db, student_id, reason, conduct, persist=(current_user.role == "admin"))
     if not pdf:
         raise HTTPException(status_code=404, detail="Student not found")
     return Response(

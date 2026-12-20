@@ -163,11 +163,15 @@ const RESPONSIVE_CSS = `
     margin-bottom: 16px;
     flex-wrap: wrap;
     gap: 10px;
+    min-width: 0;
+    max-width: 100%;
   }
   .me-tab-wrapper > :first-child {
+    min-width: 0;
     max-width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
   }
 
   /* ───── Action button group ───── */
@@ -465,7 +469,8 @@ const RESPONSIVE_CSS = `
     .me-action-group .btn,
     .me-action-group a { flex: 1; justify-content: center; }
 
-    .me-tab-wrapper { flex-direction: column; align-items: stretch; }
+    .me-tab-wrapper { flex-direction: column; align-items: stretch; width: 100%; }
+    .me-tab-wrapper > :first-child { width: 100%; }
 
     .me-info-bar {
       font-size: 11px;

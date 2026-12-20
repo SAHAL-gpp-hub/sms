@@ -419,3 +419,318 @@ def test_job_store_prunes_expired_jobs(monkeypatch):
     with job_store._lock:
         job_store._store[jid]["created_at"] = time.monotonic() - (job_store._JOB_TTL_SECONDS + 5)
     assert job_store.get(jid) is None
+
+
+def test_fee_structure_update_preserves_concessions_and_skips_arrears(db):
+    from app.schemas.fee import FeeStructureCreate
+    from app.services import fee_service
+
+    y = _make_year(db, "FEEUPD-Y1", date(2025, 6, 1), date(2026, 5, 31), YearStatusEnum.active)
+    c = Class(name="3", division="B", academic_year_id=y.id)
+    db.add(c)
+    db.flush()
+    s, e = _make_student(db, "Concession Kid", c.id, y.id, roll=1)
+    head = FeeHead(name=f"TuitionFeeUpd-{y.id}", frequency="annual")
+    db.add(head)
+    db.flush()
+    fs = FeeStructure(class_id=c.id, fee_head_id=head.id, amount=Decimal("1000"), due_date=date(2025, 7, 1), academic_year_id=y.id)
+    db.add(fs)
+    db.flush()
+    reg = StudentFee(
+        student_id=s.id, enrollment_id=e.id, fee_structure_id=fs.id,
+        concession=Decimal("200"), net_amount=Decimal("800"),
+        academic_year_id=y.id, invoice_type="regular",
+    )
+    arr = StudentFee(
+        student_id=s.id, enrollment_id=e.id, fee_structure_id=fs.id,
+        concession=Decimal("0"), net_amount=Decimal("500"),
+        academic_year_id=y.id, invoice_type="arrear",
+    )
+    db.add_all([reg, arr])
+    db.commit()
+
+    new_due = date(2025, 8, 15)
+    fee_service.create_fee_structure(
+        db,
+        FeeStructureCreate(
+            class_id=c.id,
+            fee_head_id=head.id,
+            amount=Decimal("1200"),
+            due_date=new_due,
+            academic_year_id=y.id,
+        ),
+    )
+    db.refresh(fs)
+    db.refresh(reg)
+    db.refresh(arr)
+    assert fs.due_date == new_due
+    assert Decimal(str(reg.net_amount)) == Decimal("1000")  # 1200 - 200 concession
+    assert Decimal(str(arr.net_amount)) == Decimal("500")   # arrear untouched
+
+    with pytest.raises(ValueError, match="invoice"):
+        fee_service.delete_fee_structure(db, fs.id)
+
+
+def test_assign_fees_ignores_arrear_and_requires_year(db):
+    from app.services import fee_service
+
+    y = _make_year(db, "FEEASN-Y1", date(2025, 6, 1), date(2026, 5, 31), YearStatusEnum.draft)
+    c = Class(name="4", division="B", academic_year_id=y.id)
+    db.add(c)
+    db.flush()
+    s, e = _make_student(db, "ArrearOnly Kid", c.id, y.id, roll=1)
+    head = FeeHead(name=f"AsnHead-{y.id}", frequency="annual")
+    db.add(head)
+    db.flush()
+    fs = FeeStructure(class_id=c.id, fee_head_id=head.id, amount=Decimal("1500"), academic_year_id=y.id)
+    db.add(fs)
+    db.flush()
+    db.add(StudentFee(
+        student_id=s.id, enrollment_id=e.id, fee_structure_id=fs.id,
+        concession=Decimal("0"), net_amount=Decimal("400"),
+        academic_year_id=y.id, invoice_type="arrear",
+    ))
+    db.commit()
+
+    # Should still assign regular invoice even though an arrear row exists for the same fs_id
+    assigned = fee_service.assign_fees_to_class(db, c.id, y.id)
+    assert assigned == 1
+    assert db.query(StudentFee).filter_by(student_id=s.id, fee_structure_id=fs.id, invoice_type="regular").count() == 1
+
+    # Missing year on a class with no academic_year_id and no current year must raise ValueError
+    c_noyear = Class(name="4", division="Z", academic_year_id=None)
+    db.add(c_noyear)
+    db.flush()
+    prev_currents = db.query(AcademicYear).filter_by(is_current=True).all()
+    for py in prev_currents:
+        py.is_current = False
+    db.commit()
+    try:
+        with pytest.raises(ValueError, match="academic year"):
+            fee_service.assign_fees_to_class(db, c_noyear.id, None)
+    finally:
+        for py in prev_currents:
+            py.is_current = True
+        db.commit()
+
+
+def test_apply_fee_plan_rolls_back_atomically_on_error(client, db, monkeypatch):
+    from app.services import fee_service
+
+    y = _make_year(db, "FEEPLAN-Y1", date(2025, 6, 1), date(2026, 5, 31), YearStatusEnum.active)
+    c = Class(name="5", division="B", academic_year_id=y.id)
+    head = FeeHead(name=f"PlanHead-{y.id}", frequency="annual")
+    db.add_all([c, head])
+    db.commit()
+
+    monkeypatch.setattr(
+        fee_service,
+        "assign_fees_to_class",
+        lambda *_a, **_kw: (_ for _ in ()).throw(ValueError("simulated assign failure")),
+    )
+    prev_auth = app.dependency_overrides.get(get_current_user)
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(id=1, name="Admin", email="a@b.c", role="admin", is_active=True)
+    try:
+        res = client.post(
+            "/api/v1/fees/structure/apply",
+            json={
+                "class_id": c.id,
+                "academic_year_id": y.id,
+                "items": [{"fee_head_id": head.id, "amount": 2500}],
+            },
+        )
+    finally:
+        if prev_auth is None:
+            app.dependency_overrides.pop(get_current_user, None)
+        else:
+            app.dependency_overrides[get_current_user] = prev_auth
+
+    assert res.status_code == 422
+    assert db.query(FeeStructure).filter_by(class_id=c.id, fee_head_id=head.id, academic_year_id=y.id).count() == 0
+
+
+def test_analytics_aggregates_sibling_exams_across_classes(client, db):
+    from app.models.base_models import Mark
+
+    y = _make_year(db, "ANL-Y1", date(2025, 6, 1), date(2026, 5, 31), YearStatusEnum.active)
+    c1 = Class(name="8", division="A", academic_year_id=y.id)
+    c2 = Class(name="9", division="A", academic_year_id=y.id)
+    db.add_all([c1, c2])
+    db.flush()
+    sub1 = Subject(name="Math", class_id=c1.id, max_theory=100, max_practical=0, passing_marks=33)
+    sub2 = Subject(name="Math", class_id=c2.id, max_theory=100, max_practical=0, passing_marks=33)
+    ex1 = Exam(name="Term 1 Sibling", class_id=c1.id, academic_year_id=y.id, exam_date=date(2025, 10, 1))
+    ex2 = Exam(name="Term 1 Sibling", class_id=c2.id, academic_year_id=y.id, exam_date=date(2025, 10, 1))
+    db.add_all([sub1, sub2, ex1, ex2])
+    db.flush()
+    s1, e1 = _make_student(db, "Class8 Topper", c1.id, y.id, roll=1)
+    s2, e2 = _make_student(db, "Class9 Topper", c2.id, y.id, roll=1)
+    db.add_all([
+        Mark(student_id=s1.id, enrollment_id=e1.id, exam_id=ex1.id, subject_id=sub1.id, theory_marks=85, practical_marks=0, is_absent=False),
+        Mark(student_id=s2.id, enrollment_id=e2.id, exam_id=ex2.id, subject_id=sub2.id, theory_marks=96, practical_marks=0, is_absent=False),
+    ])
+    db.commit()
+
+    prev_auth = app.dependency_overrides.get(get_current_user)
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(id=1, name="Admin", email="a@b.c", role="admin", is_active=True)
+    try:
+        top_res = client.get(f"/api/v1/analytics/top-students?exam_id={ex1.id}&academic_year_id={y.id}&limit=5")
+        grade_res = client.get(f"/api/v1/analytics/grade-distribution?exam_id={ex1.id}&academic_year_id={y.id}")
+    finally:
+        if prev_auth is None:
+            app.dependency_overrides.pop(get_current_user, None)
+        else:
+            app.dependency_overrides[get_current_user] = prev_auth
+
+    assert top_res.status_code == 200
+    top_names = [row["student_name"] for row in top_res.json()]
+    assert "Class9 Topper" in top_names and "Class8 Topper" in top_names
+    assert top_names[0] == "Class9 Topper"
+    assert grade_res.status_code == 200
+    assert sum(row["count"] for row in grade_res.json()) == 2
+    assert all(row["grade"] != "NE" for row in grade_res.json())
+
+
+def test_marks_scoping_and_post_promotion_results(client, db):
+    y1 = _make_year(db, "MRK-Y1", date(2024, 6, 1), date(2025, 5, 31), YearStatusEnum.closed)
+    y2 = _make_year(db, "MRK-Y2", date(2025, 6, 1), date(2026, 5, 31), YearStatusEnum.active)
+    c1 = Class(name="1", division="M", academic_year_id=y1.id)
+    c2 = Class(name="2", division="M", academic_year_id=y2.id)
+    db.add_all([c1, c2])
+    db.flush()
+    sub1 = Subject(name="Science", class_id=c1.id, max_theory=100, max_practical=0, passing_marks=33)
+    sub2 = Subject(name="History", class_id=c2.id, max_theory=100, max_practical=0, passing_marks=33)
+    ex1 = Exam(name="Past Exam", class_id=c1.id, academic_year_id=y1.id, exam_date=date(2025, 3, 1))
+    ex2 = Exam(name="Other Exam", class_id=c2.id, academic_year_id=y2.id, exam_date=date(2025, 11, 1))
+    db.add_all([sub1, sub2, ex1, ex2])
+    db.flush()
+    s, _ = _make_student(db, "Promoted Results Kid", c1.id, y1.id, roll=1)
+    # Move student's current class to c2 (simulating promotion)
+    s.class_id = c2.id
+    s.academic_year_id = y2.id
+    db.commit()
+
+    prev_auth = app.dependency_overrides.get(get_current_user)
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id=99, name="Teacher", email="t@iqra.test", role="teacher", is_active=True,
+        assigned_class_ids=[c1.id],
+    )
+    try:
+        subs_res = client.get("/api/v1/marks/subjects")
+        exams_res = client.get("/api/v1/marks/exams")
+        # Student is now in c2, querying ex1 (in c1) must still resolve ex1's class_id (not 404 on c2)
+        results_res = client.get(f"/api/v1/marks/results?student_id={s.id}&exam_id={ex1.id}")
+    finally:
+        if prev_auth is None:
+            app.dependency_overrides.pop(get_current_user, None)
+        else:
+            app.dependency_overrides[get_current_user] = prev_auth
+
+    assert subs_res.status_code == 200
+    assert {r["id"] for r in subs_res.json()} == {sub1.id}
+    assert exams_res.status_code == 200
+    assert {r["id"] for r in exams_res.json()} == {ex1.id}
+    assert results_res.status_code == 200
+
+
+def test_teacher_tc_download_returns_preview_without_persisting(client, db, monkeypatch):
+    from app.models.base_models import TransferCertificate
+    from app.pdf import report_pdf
+
+    y = _make_year(db, "TCPREV-Y1", date(2025, 6, 1), date(2026, 5, 31), YearStatusEnum.active)
+    c = Class(name="10", division="T", academic_year_id=y.id)
+    db.add(c)
+    db.flush()
+    s, _ = _make_student(db, "TC Preview Kid", c.id, y.id, roll=1)
+    db.commit()
+
+    seen = {}
+    orig_get_tc_data = yearend_service.get_tc_data
+
+    def _spy(db_sess, student_id, reason="Transfer", conduct="Good", *, persist=True):
+        data = orig_get_tc_data(db_sess, student_id, reason, conduct, persist=persist)
+        seen["persist"] = persist
+        seen["tc_number"] = data["tc_number"]
+        return data
+
+    monkeypatch.setattr(yearend_service, "get_tc_data", _spy)
+    monkeypatch.setattr(report_pdf, "_render_pdf", lambda *_a, **_kw: b"%PDF-1.4-fake")
+
+    prev_auth = app.dependency_overrides.get(get_current_user)
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id=98, name="Teacher", email="t2@iqra.test", role="teacher", is_active=True,
+        assigned_class_ids=[c.id],
+    )
+    try:
+        res = client.get(f"/api/v1/students/{s.id}/tc")
+    finally:
+        if prev_auth is None:
+            app.dependency_overrides.pop(get_current_user, None)
+        else:
+            app.dependency_overrides[get_current_user] = prev_auth
+
+    assert res.status_code == 200
+    assert seen["persist"] is False
+    assert seen["tc_number"] == "PREVIEW"
+    assert db.query(TransferCertificate).filter_by(student_id=s.id).count() == 0
+
+
+def test_attendance_month_and_import_bounds(client):
+    prev_auth = app.dependency_overrides.get(get_current_user)
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(id=1, name="Admin", email="a@b.c", role="admin", is_active=True)
+    try:
+        att_res = client.get("/api/v1/attendance/monthly?class_id=1&year=2025&month=13")
+        batch_res = client.get("/api/v1/imports/students/batches?limit=999")
+        oversized = b"a" * (10 * 1024 * 1024 + 1)
+        imp_res = client.post(
+            "/api/v1/imports/students/preview",
+            files={"file": ("big.csv", oversized, "text/csv")},
+        )
+    finally:
+        if prev_auth is None:
+            app.dependency_overrides.pop(get_current_user, None)
+        else:
+            app.dependency_overrides[get_current_user] = prev_auth
+
+    assert att_res.status_code == 422
+    assert batch_res.status_code == 422
+    assert imp_res.status_code == 413
+
+
+def test_hash_otp_honors_otp_hmac_key(monkeypatch):
+    from app.services import student_activation_service
+
+    monkeypatch.setattr(settings, "OTP_HMAC_KEY", "otp-key-one-secret")
+    h1 = student_activation_service.hash_otp("act-1", "123456")
+    monkeypatch.setattr(settings, "OTP_HMAC_KEY", "otp-key-two-secret")
+    h2 = student_activation_service.hash_otp("act-1", "123456")
+    assert h1 != h2
+
+
+def test_notification_stats_returns_overall_counts(client, db):
+    from app.models.base_models import NotificationLog
+
+    db.query(NotificationLog).delete()
+    db.add_all([
+        NotificationLog(notification_type="fee_due", channel="whatsapp", recipient_phone="9876543210", status="sent"),
+        NotificationLog(notification_type="fee_due", channel="whatsapp", recipient_phone="9876543211", status="queued"),
+        NotificationLog(notification_type="fee_due", channel="sms", recipient_phone="9876543212", status="retry"),
+        NotificationLog(notification_type="low_attendance", channel="whatsapp", recipient_phone="9876543213", status="failed"),
+    ])
+    db.commit()
+
+    prev_auth = app.dependency_overrides.get(get_current_user)
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(id=1, name="Admin", email="a@b.c", role="admin", is_active=True)
+    try:
+        all_res = client.get("/api/v1/notifications/stats")
+        wa_res = client.get("/api/v1/notifications/stats?channel=whatsapp")
+    finally:
+        if prev_auth is None:
+            app.dependency_overrides.pop(get_current_user, None)
+        else:
+            app.dependency_overrides[get_current_user] = prev_auth
+
+    assert all_res.status_code == 200
+    assert all_res.json() == {"total": 4, "sent": 1, "queued": 2, "failed": 1}
+    assert wa_res.status_code == 200
+    assert wa_res.json() == {"total": 3, "sent": 1, "queued": 1, "failed": 1}

@@ -284,7 +284,7 @@ export function PageHeader({ title, subtitle, actions, back }) {
         </div>
       </div>
       {actions && (
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
+        <div className="page-header-actions" style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', maxWidth: '100%', minWidth: 0 }}>
           {actions}
         </div>
       )}

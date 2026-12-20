@@ -26,7 +26,7 @@ import logging
 import threading
 from typing import Optional
 
-from sqlalchemy import func, text, extract, or_, select
+from sqlalchemy import case, func, text, extract, or_, select
 from sqlalchemy.orm import Session, joinedload  
 
 from app.core.constants import RECEIPT_NUMBER_LOCK_KEY
@@ -114,7 +114,7 @@ def create_fee_head(db: Session, data: FeeHeadCreate):
 # Fee Structure
 # ──────────────────────────────────────────────────────────────
 
-def create_fee_structure(db: Session, data: FeeStructureCreate):
+def create_fee_structure(db: Session, data: FeeStructureCreate, *, commit: bool = True):
     ensure_academic_year_open(db, data.academic_year_id)
     if Decimal(str(data.amount)) <= 0:
         raise ValueError("Fee amount must be greater than 0")
@@ -128,23 +128,37 @@ def create_fee_structure(db: Session, data: FeeStructureCreate):
     if existing:
         old_amount = existing.amount
         existing.amount = data.amount
-        db.commit()
+        if data.due_date is not None:
+            existing.due_date = data.due_date
 
-        # Refresh net_amount on StudentFee rows so ledgers show current amount
+        # Refresh net_amount ONLY on regular invoices and preserve student concessions;
+        # never overwrite carried-forward arrear balances.
         if old_amount != data.amount:
-            db.query(StudentFee).filter_by(
-                fee_structure_id=existing.id,
-                academic_year_id=data.academic_year_id,
-            ).update({"net_amount": data.amount})
-            db.commit()
+            adjusted_net = case(
+                (data.amount - func.coalesce(StudentFee.concession, Decimal("0.00")) > Decimal("0.00"),
+                 data.amount - func.coalesce(StudentFee.concession, Decimal("0.00"))),
+                else_=Decimal("0.00"),
+            )
+            db.query(StudentFee).filter(
+                StudentFee.fee_structure_id == existing.id,
+                StudentFee.academic_year_id == data.academic_year_id,
+                StudentFee.invoice_type == "regular",
+            ).update({"net_amount": adjusted_net}, synchronize_session=False)
 
-        db.refresh(existing)
+        if commit:
+            db.commit()
+            db.refresh(existing)
+        else:
+            db.flush()
         return existing
 
     fs = FeeStructure(**data.model_dump())
     db.add(fs)
-    db.commit()
-    db.refresh(fs)
+    if commit:
+        db.commit()
+        db.refresh(fs)
+    else:
+        db.flush()
     return fs
 
 
@@ -205,6 +219,15 @@ def delete_fee_structure(db: Session, fs_id: int):
             FeeStructure.academic_year_id == fs.academic_year_id,
             FeeStructure.fee_head_id == fs.fee_head_id,
         ).all()
+        match_ids = [m.id for m in matches]
+        if match_ids:
+            linked_invoices = db.query(func.count(StudentFee.id)).filter(
+                StudentFee.fee_structure_id.in_(match_ids)
+            ).scalar() or 0
+            if linked_invoices > 0:
+                raise ValueError(
+                    f"Cannot delete fee structure: {linked_invoices} student fee invoice(s) reference this fee head."
+                )
         for match in matches:
             db.delete(match)
         db.commit()
@@ -216,19 +239,19 @@ def delete_fee_structure(db: Session, fs_id: int):
 # ──────────────────────────────────────────────────────────────
 
 def assign_fees_to_class(
-    db: Session, class_id: int, academic_year_id: Optional[int] = None
+    db: Session,
+    class_id: int,
+    academic_year_id: Optional[int] = None,
+    *,
+    commit: bool = True,
 ) -> int:
     """
     Assigns all FeeStructure rows for a class+year to every active student
     in that class+year. Idempotent — won't create duplicate StudentFee rows.
 
     Returns the count of newly created StudentFee records.
-
-    BUG-B FIX: Now correctly writes StudentFee.academic_year_id (the column
-    that was missing from the model, causing AttributeError on every call).
     """
     if academic_year_id is None:
-        # Infer from the students' academic year or from the fee structures
         student_year = (
             db.query(Enrollment.academic_year_id)
             .filter(Enrollment.class_id == class_id, Enrollment.status.in_(ACTIVE_ENROLLMENT_STATUSES))
@@ -242,8 +265,9 @@ def assign_fees_to_class(
         academic_year_id = (
             (student_year[0] if student_year else None)
             or (structure_year[0] if structure_year else None)
-            or 1
         )
+        if academic_year_id is None:
+            raise ValueError("Cannot determine academic year for fee assignment. Specify academic_year_id.")
 
     ensure_academic_year_open(db, academic_year_id)
 
@@ -264,6 +288,7 @@ def assign_fees_to_class(
         for enrollment_id, fee_structure_id in (
             db.query(StudentFee.enrollment_id, StudentFee.fee_structure_id)
             .filter(StudentFee.academic_year_id == academic_year_id)
+            .filter(StudentFee.invoice_type == "regular")
             .filter(StudentFee.enrollment_id.in_([enrollment.id for enrollment in enrollments]))
             .filter(StudentFee.fee_structure_id.in_([fs.id for fs in structures]))
             .all()
@@ -281,14 +306,15 @@ def assign_fees_to_class(
                     fee_structure_id=fs.id,
                     concession=Decimal("0.00"),
                     net_amount=Decimal(str(fs.amount)),
-                    # BUG-B FIX: write the year so ledger queries can filter by it
-                    # after promotion changes the student's academic_year_id.
                     academic_year_id=academic_year_id,
                 ))
                 existing_pairs.add(pair)
                 assigned += 1
 
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return assigned
 
 

@@ -178,7 +178,7 @@ async def lifespan(app: FastAPI):
                 ) from exc
 
         if check_db_connection():
-            logger.info("✅ Database connection verified — PostgreSQL is reachable.")
+            logger.info("✅ Database connection verified — %s is reachable.", engine.dialect.name)
         else:
             logger.error(
                 "❌ DATABASE CONNECTION FAILED.\n"

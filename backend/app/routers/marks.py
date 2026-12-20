@@ -17,7 +17,7 @@ from typing import Optional
 from pydantic import BaseModel
 
 from app.core.database import get_db
-from app.models.base_models import Class, Enrollment, Exam, Student, Subject
+from app.models.base_models import AcademicYear, Class, Enrollment, Exam, Student, Subject
 from app.routers.auth import (
     CurrentUser,
     ensure_class_access,
@@ -74,7 +74,11 @@ def get_subjects(
             subjects = [s for s in subjects if s.id in allowed_subject_ids]
         return subjects
     if standard is not None:
-        cls = db.query(Class).filter(Class.name == str(standard)).first()
+        current_year = db.query(AcademicYear).filter_by(is_current=True).first()
+        cls_query = db.query(Class).filter(Class.name == str(standard))
+        if current_year:
+            cls_query = cls_query.filter(Class.academic_year_id == current_year.id)
+        cls = cls_query.first()
         if cls:
             ensure_class_access(current_user, cls.id)
         if not cls:
@@ -92,7 +96,21 @@ def get_subjects(
             }
             subjects = [s for s in subjects if s.id in allowed_subject_ids]
         return subjects
-    return marks_service.get_subjects(db, None, include_inactive)
+    all_subjects = marks_service.get_subjects(db, None, include_inactive)
+    if current_user.role == "teacher":
+        allowed_classes = set(current_user.assigned_class_ids or [])
+        return [s for s in all_subjects if s.class_id in allowed_classes]
+    if current_user.role == "parent":
+        if not current_user.linked_student_ids:
+            return []
+        allowed_classes = {
+            row[0]
+            for row in db.query(Enrollment.class_id)
+            .filter(Enrollment.student_id.in_(current_user.linked_student_ids))
+            .all()
+        }
+        return [s for s in all_subjects if s.class_id in allowed_classes]
+    return all_subjects
 
 
 @router.post("/subjects", response_model=SubjectOut, status_code=201)
@@ -188,7 +206,12 @@ def get_exams(
 ):
     if class_id:
         ensure_class_access(current_user, class_id)
-    return marks_service.get_exams(db, class_id, academic_year_id)
+        return marks_service.get_exams(db, class_id, academic_year_id)
+    exams = marks_service.get_exams(db, None, academic_year_id)
+    if current_user.role == "teacher":
+        allowed_classes = set(current_user.assigned_class_ids or [])
+        return [e for e in exams if e.class_id in allowed_classes]
+    return exams
 
 
 @router.get("/exam-names", response_model=list[str])
@@ -425,10 +448,10 @@ def get_results(
         return marks_service.get_class_results(db, exam_id, class_id)
     if student_id:
         ensure_student_access(db, current_user, student_id)
-        student = db.query(Student).filter_by(id=student_id).first()
-        if not student:
-            raise HTTPException(status_code=404, detail="Student not found")
-        results = marks_service.get_class_results(db, exam_id, student.class_id)
+        exam = db.query(Exam).filter_by(id=exam_id).first()
+        if not exam:
+            raise HTTPException(status_code=404, detail="Exam not found")
+        results = marks_service.get_class_results(db, exam_id, exam.class_id)
         match = next((r for r in results if r["student_id"] == student_id), None)
         if not match:
             raise HTTPException(status_code=404, detail="No marks found for this student")

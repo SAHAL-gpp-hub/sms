@@ -204,19 +204,26 @@ def grade_distribution(
     Performance: single SQL aggregation query (was: one get_class_results()
     call per class in a Python loop).
     """
-    # Resolve all class IDs for this academic year that have this exam
+    # Resolve all sibling Exam rows sharing the same exam name in this academic year
+    # so school-wide grade distribution doesn't mark every other class as "NE".
     exam = db.query(Exam).filter_by(id=exam_id).first()
     if not exam:
         return []
 
-    class_ids = [
-        r[0] for r in
-        db.query(Class.id).filter(Class.academic_year_id == academic_year_id).all()
-    ]
+    matching_exams = (
+        db.query(Exam)
+        .filter(Exam.academic_year_id == academic_year_id, Exam.name == exam.name)
+        .all()
+    )
+    if not matching_exams:
+        matching_exams = [exam]
+    exam_id_by_class = {e.class_id: e.id for e in matching_exams if e.class_id is not None}
+    matching_exam_ids = [e.id for e in matching_exams]
+    class_ids = list(exam_id_by_class.keys())
     if not class_ids:
         return []
 
-    # Active enrollments for these classes
+    # Active enrollments for classes that have this exam
     enrollments = (
         db.query(Enrollment)
         .filter(
@@ -238,30 +245,29 @@ def grade_distribution(
         .all()
     )
     subject_ids = [s.id for s in subjects]
-    subjects_by_id = {s.id: s for s in subjects}
     if not subject_ids:
         return []
 
-    # Per-exam max overrides
+    # Per-exam max overrides across matching exams
     configs = {
         (c.exam_id, c.subject_id): c
         for c in db.query(ExamSubjectConfig)
-        .filter(ExamSubjectConfig.exam_id == exam_id)
+        .filter(ExamSubjectConfig.exam_id.in_(matching_exam_ids))
         .all()
     }
 
-    # All marks for this exam
+    # All marks across matching exams
     marks = (
         db.query(Mark)
         .filter(
-            Mark.exam_id == exam_id,
+            Mark.exam_id.in_(matching_exam_ids),
             Mark.enrollment_id.in_(enrollment_ids),
             Mark.subject_id.in_(subject_ids),
         )
         .all()
     )
-    # (enrollment_id, subject_id) → Mark
-    mark_map: dict[tuple, Mark] = {(m.enrollment_id, m.subject_id): m for m in marks}
+    # (exam_id, enrollment_id, subject_id) → Mark
+    mark_map: dict[tuple, Mark] = {(m.exam_id, m.enrollment_id, m.subject_id): m for m in marks}
 
     # Subjects grouped by class_id
     subjects_by_class: dict[int, list] = {}
@@ -271,20 +277,21 @@ def grade_distribution(
     # Compute per-student grade in Python (all data already in memory)
     buckets: dict[str, int] = {}
     for enr in enrollments:
+        class_exam_id = exam_id_by_class.get(enr.class_id)
         class_subjects = subjects_by_class.get(enr.class_id, [])
         total     = Decimal("0")
         max_total = Decimal("0")
         incomplete = False
 
         for subj in class_subjects:
-            cfg = configs.get((exam_id, subj.id))
+            cfg = configs.get((class_exam_id, subj.id))
             mt  = cfg.max_theory    if cfg else subj.max_theory
             mp  = cfg.max_practical if cfg else subj.max_practical
             max_sub = Decimal(str(mt)) + Decimal(str(mp))
             if max_sub == 0:
                 continue
 
-            m = mark_map.get((enr.id, subj.id))
+            m = mark_map.get((class_exam_id, enr.id, subj.id))
             if m is None:
                 incomplete = True
                 continue
@@ -353,10 +360,14 @@ def top_students(
     if not exam:
         return []
 
-    class_ids = [
-        r[0] for r in
-        db.query(Class.id).filter(Class.academic_year_id == exam.academic_year_id).all()
-    ]
+    matching_exams = (
+        db.query(Exam)
+        .filter(Exam.academic_year_id == exam.academic_year_id, Exam.name == exam.name)
+        .all()
+    ) or [exam]
+    exam_id_by_class = {e.class_id: e.id for e in matching_exams if e.class_id is not None}
+    matching_exam_ids = [e.id for e in matching_exams]
+    class_ids = list(exam_id_by_class.keys())
     if not class_ids:
         return []
 
@@ -373,7 +384,6 @@ def top_students(
         return []
 
     enrollment_ids  = [e.id for e in enrollments]
-    enr_by_id       = {e.id: e for e in enrollments}
 
     subjects = (
         db.query(Subject)
@@ -381,7 +391,6 @@ def top_students(
         .all()
     )
     subject_ids    = [s.id for s in subjects]
-    subjects_by_id = {s.id: s for s in subjects}
     subjects_by_class: dict[int, list] = {}
     for s in subjects:
         subjects_by_class.setdefault(s.class_id, []).append(s)
@@ -389,49 +398,44 @@ def top_students(
     configs = {
         (c.exam_id, c.subject_id): c
         for c in db.query(ExamSubjectConfig)
-        .filter(ExamSubjectConfig.exam_id == exam_id)
+        .filter(ExamSubjectConfig.exam_id.in_(matching_exam_ids))
         .all()
     }
 
     marks = (
         db.query(Mark)
         .filter(
-            Mark.exam_id == exam_id,
+            Mark.exam_id.in_(matching_exam_ids),
             Mark.enrollment_id.in_(enrollment_ids),
             Mark.subject_id.in_(subject_ids),
         )
         .all()
     )
-    mark_map: dict[tuple, Mark] = {(m.enrollment_id, m.subject_id): m for m in marks}
+    mark_map: dict[tuple, Mark] = {(m.exam_id, m.enrollment_id, m.subject_id): m for m in marks}
 
-    # Load students
     student_ids = list({e.student_id for e in enrollments})
     students_by_id = {
         s.id: s
         for s in db.query(Student).filter(Student.id.in_(student_ids)).all()
     }
-    classes_by_id = {
-        c.id: c
-        for c in db.query(Class).filter(Class.id.in_(class_ids)).all()
-    }
 
-    # Compute totals per student
     results = []
     for enr in enrollments:
+        class_exam_id = exam_id_by_class.get(enr.class_id)
         class_subjects = subjects_by_class.get(enr.class_id, [])
         total     = Decimal("0")
         max_total = Decimal("0")
         incomplete = False
 
         for subj in class_subjects:
-            cfg = configs.get((exam_id, subj.id))
+            cfg = configs.get((class_exam_id, subj.id))
             mt  = cfg.max_theory    if cfg else subj.max_theory
             mp  = cfg.max_practical if cfg else subj.max_practical
             max_sub = Decimal(str(mt)) + Decimal(str(mp))
             if max_sub == 0:
                 continue
 
-            m = mark_map.get((enr.id, subj.id))
+            m = mark_map.get((class_exam_id, enr.id, subj.id))
             if m is None:
                 incomplete = True
                 continue

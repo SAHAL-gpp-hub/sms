@@ -35,9 +35,9 @@ function Section({ id, title, children }) {
 
 function Dt({ label, children }) {
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '14rem 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
+    <div className="ed-dt-row">
       <span style={{ fontWeight: 700, color: '#0f172a' }}>{label}</span>
-      <span style={{ color: '#475569' }}>{children}</span>
+      <span style={{ color: '#475569', minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{children}</span>
     </div>
   )
 }
@@ -56,13 +56,12 @@ export default function PrivacyPolicy() {
   return (
     <>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;0,800;1,700&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600;9..40,700&display=swap');
-        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        .editorial-root, .editorial-root *, .editorial-root *::before, .editorial-root *::after { box-sizing: border-box; }
 
         html { scroll-behavior: smooth; }
         
         .editorial-root {
-          font-family: 'DM Sans', system-ui, sans-serif;
+          font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
           background: #f8fafc;
           min-height: 100vh;
           position: relative;
@@ -72,7 +71,9 @@ export default function PrivacyPolicy() {
         .ed-hero {
           position: relative;
           width: 100%;
-          height: 520px;
+          min-height: 460px;
+          padding: 4.5rem 0 5.5rem;
+          background: #0a2e1b;
           display: flex;
           align-items: center;
           justify-content: center;
@@ -82,7 +83,7 @@ export default function PrivacyPolicy() {
         .ed-hero-bg {
           position: absolute; inset: -5%;
           background-size: cover; background-position: center 30%;
-          filter: contrast(1.05) brightness(0.6);
+          filter: contrast(1.05) brightness(0.45);
           animation: edExpand 30s ease-out forwards;
           z-index: 1;
         }
@@ -91,17 +92,20 @@ export default function PrivacyPolicy() {
         
         .ed-hero-overlay {
           position: absolute; inset: 0;
-          background: linear-gradient(180deg, rgba(14,62,38,0.7) 0%, rgba(5,35,20,0.95) 100%);
-          mix-blend-mode: multiply;
+          background: linear-gradient(180deg, rgba(5,35,20,0.78) 0%, rgba(5,35,20,0.92) 100%);
           z-index: 2;
         }
 
         .ed-hero-content {
           position: relative; z-index: 10;
           text-align: center;
-          color: white;
-          padding: 0 2rem;
+          color: #ffffff;
+          padding: 0 1.5rem;
           animation: fadeUp 0.8s ease-out both;
+        }
+
+        .ed-hero-content strong {
+          color: #ffffff;
         }
         
         @keyframes fadeUp { from { opacity:0; transform:translateY(30px); } to { opacity:1; transform:translateY(0); } }
@@ -128,19 +132,28 @@ export default function PrivacyPolicy() {
 
         .ed-title {
           font-family: 'Playfair Display', Georgia, serif;
-          font-size: clamp(48px, 6vw, 72px);
+          font-size: clamp(38px, 6vw, 72px);
           font-weight: 800;
           line-height: 1.05;
           letter-spacing: -0.02em;
           margin-bottom: 20px;
+          color: #ffffff;
+          text-shadow: 0 2px 12px rgba(0,0,0,0.4);
         }
 
         .ed-subtitle {
           font-size: 1.15rem;
-          color: rgba(255,255,255,0.85);
+          color: rgba(255,255,255,0.92);
           max-width: 650px;
           margin: 0 auto;
           line-height: 1.6;
+        }
+
+        .ed-dt-row {
+          display: grid;
+          grid-template-columns: 14rem minmax(0, 1fr);
+          gap: 1rem;
+          margin-bottom: 1.25rem;
         }
 
         /* ── Main Content ── */
@@ -199,23 +212,34 @@ export default function PrivacyPolicy() {
         }
         
         .back-nav a {
-          color: rgba(255,255,255,0.7);
+          color: rgba(255,255,255,0.95);
+          background: rgba(5,35,20,0.55);
+          padding: 7px 14px;
+          border-radius: 999px;
+          border: 1px solid rgba(255,255,255,0.22);
           text-decoration: none;
           font-size: 14px;
           font-weight: 600;
           display: flex; align-items: center; gap: 8px;
-          transition: color 0.2s;
+          transition: background 0.2s, color 0.2s;
         }
-        .back-nav a:hover { color: #fff; }
+        .back-nav a:hover { color: #fff; background: rgba(5,35,20,0.8); }
 
         @media (max-width: 768px) {
+          .ed-hero { min-height: 380px; padding: 5rem 0 4.5rem; }
           .ed-container {
             margin: -40px 1rem 4rem;
-            padding: 3rem 2rem;
+            padding: 2.25rem 1.35rem;
             border-radius: 20px;
           }
-          .ed-nav-grid { grid-template-columns: 1fr; }
-          .back-nav { top: 1.5rem; left: 1.5rem; }
+          .ed-nav-grid { grid-template-columns: 1fr; padding: 1.25rem; margin: 1.5rem 0 3rem; }
+          .back-nav { top: 1rem; left: 1rem; }
+        }
+        @media (max-width: 640px) {
+          .ed-dt-row {
+            grid-template-columns: 1fr;
+            gap: 0.25rem;
+          }
         }
       `}</style>
 
@@ -257,11 +281,11 @@ export default function PrivacyPolicy() {
 
           <div className="ed-nav-grid">
             <a href="#who-we-are" className="ed-nav-link">1. Who we are</a>
-            <a href="#data-collection" className="ed-nav-link">2. What data we collect</a>
-            <a href="#why-collect" className="ed-nav-link">3. Why we collect it</a>
-            <a href="#who-can-see" className="ed-nav-link">4. Who can see it</a>
+            <a href="#data-collected" className="ed-nav-link">2. What data we collect</a>
+            <a href="#why-we-collect" className="ed-nav-link">3. Why we collect it</a>
+            <a href="#who-sees-it" className="ed-nav-link">4. Who can see it</a>
             <a href="#retention" className="ed-nav-link">5. How long we keep it</a>
-            <a href="#protection" className="ed-nav-link">6. How we protect it</a>
+            <a href="#security" className="ed-nav-link">6. How we protect it</a>
             <a href="#your-rights" className="ed-nav-link">7. Your rights</a>
             <a href="#cookies" className="ed-nav-link">8. Cookies & session tokens</a>
             <a href="#changes" className="ed-nav-link">9. Changes to this policy</a>
@@ -378,7 +402,7 @@ export default function PrivacyPolicy() {
             ]} />
             <p style={{ marginTop: '0.75rem' }}>
               To exercise these rights, contact us at{' '}
-              <a href={`mailto:${CONTACT_EMAIL}`} style={{ color: 'var(--brand-600, #2563eb)', fontWeight: 600 }}>{CONTACT_EMAIL}</a>.
+              <a href={`mailto:${CONTACT_EMAIL}`} style={{ color: 'var(--brand-600, #2563eb)', fontWeight: 600, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{CONTACT_EMAIL}</a>.
               We will respond within 30 days.
             </p>
           </Section>
@@ -417,7 +441,7 @@ export default function PrivacyPolicy() {
             <div style={{ marginTop: '1.25rem' }}>
               <Dt label="School">{SCHOOL_NAME}</Dt>
               <Dt label="Email">
-                <a href={`mailto:${CONTACT_EMAIL}`} style={{ color: 'var(--brand-600, #2563eb)', fontWeight: 600 }}>{CONTACT_EMAIL}</a>
+                <a href={`mailto:${CONTACT_EMAIL}`} style={{ color: 'var(--brand-600, #2563eb)', fontWeight: 600, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{CONTACT_EMAIL}</a>
               </Dt>
             </div>
           </Section>

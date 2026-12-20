@@ -6,7 +6,7 @@ import { useState, useEffect, useCallback } from 'react'
 import toast from 'react-hot-toast'
 import { setupAPI, classAPI, extractError } from '../../services/api'
 import {
-  PageHeader, FilterRow, Select, EmptyState,
+  PageHeader, FilterRow, EmptyState,
   TableSkeleton, ConfirmModal, InlineBanner,
 } from '../../components/UI'
 import { useAcademicYear } from '../../contexts/academicYearContext'
@@ -51,7 +51,7 @@ function groupByStandard(classes) {
 
 export default function ClassManagement() {
   const { selectedYearId, selectedYear: selectedYearMeta, years, isClosedYear } = useAcademicYear()
-  const [selectedYear, setSelectedYear] = useState('')
+  const selectedYear = selectedYearId || ''
   const [classes, setClasses]           = useState([])
   const [loading, setLoading]           = useState(false)
   const [creating, setCreating]         = useState(false)
@@ -67,10 +67,6 @@ export default function ClassManagement() {
   // Bulk selection
   const [bulkDivision, setBulkDivision] = useState('A')
   const [bulkSelected, setBulkSelected] = useState(new Set(STANDARD_NAMES))
-
-  useEffect(() => {
-    setSelectedYear(selectedYearId || '')
-  }, [selectedYearId])
 
   // Load classes when year changes
   const fetchClasses = useCallback(async () => {
@@ -187,10 +183,6 @@ export default function ClassManagement() {
   }
 
   // ── Derived ──────────────────────────────────────────────────────────────
-  const yearOptions = years.map(y => ({
-    value: String(y.id),
-    label: y.label + (y.is_current ? ' (Current)' : ` — ${y.status}`),
-  }))
   const groups = groupByStandard(classes)
   const totalDivisions = classes.length
   const uniqueStandards = Object.keys(groups).length
@@ -204,19 +196,35 @@ export default function ClassManagement() {
         subtitle={`Create standards and divisions for ${selectedYearMeta?.label || 'the selected academic year'}`}
       />
 
-      {/* Year selector */}
+      {/* Active academic year context + Bulk Create */}
       <FilterRow>
-        <Select
-          value={selectedYear}
-          onChange={e => setSelectedYear(e.target.value)}
-          options={yearOptions}
-          placeholder="Select academic year…"
-          disabled
-          style={{ flex: 1, minWidth: '200px' }}
-          label="Academic Year"
-        />
+        <div style={{
+          flex: 1,
+          minWidth: '180px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          fontSize: '13px',
+          color: 'var(--text-secondary)',
+          fontWeight: 600,
+        }}>
+          <span>Managing classes for:</span>
+          <span style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            padding: '4px 10px',
+            borderRadius: '999px',
+            background: isClosedYear ? 'var(--warning-50)' : 'var(--brand-50)',
+            border: `1px solid ${isClosedYear ? 'var(--warning-200)' : 'var(--brand-200)'}`,
+            color: isClosedYear ? 'var(--warning-700)' : 'var(--brand-700)',
+            fontWeight: 800,
+            fontSize: '12.5px',
+          }}>
+            {selectedYearLabel || 'No year selected'}{isClosedYear ? ' · Closed' : ''}
+          </span>
+        </div>
         {selectedYear && (
-          <div style={{ display: 'flex', gap: '8px', alignSelf: 'flex-end' }}>
+          <div style={{ display: 'flex', gap: '8px', alignSelf: 'center' }}>
             <button
               className="btn btn-secondary"
               onClick={() => setShowBulk(true)}
