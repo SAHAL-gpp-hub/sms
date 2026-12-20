@@ -33,6 +33,7 @@ New public functions:
 """
 
 import json
+import logging
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Optional
@@ -42,14 +43,17 @@ from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.core.cache import invalidate_reporting_caches
+from app.core.config import settings
 from app.models.base_models import (
-    AcademicYear, AuditLog, AuditOperationEnum, Class, Enrollment,
+    AcademicYear, Attendance, AuditLog, AuditOperationEnum, Class, Enrollment,
     EnrollmentStatusEnum, Exam, FeePayment, FeeStructure, Mark, Student,
     StudentFee, StudentStatusEnum, Subject, TransferCertificate, YearStatusEnum,
 )
 from app.core.constants import CLASS_ORDER, PROMOTION_LOCK_KEY, RECEIPT_NUMBER_LOCK_KEY, TC_NUMBER_LOCK_KEY
 from app.services.marks_service import GSEB_SUBJECTS, get_class_results
 from app.services.student_service import ensure_enrollments_for_legacy_students
+
+logger = logging.getLogger("sms.yearend")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Constants
@@ -141,6 +145,53 @@ def _write_audit(
     return log
 
 
+def _is_postgres(db: Session) -> bool:
+    return db.bind is not None and db.bind.dialect.name == "postgresql"
+
+
+def _acquire_advisory_lock(db: Session, key: int) -> None:
+    if _is_postgres(db):
+        db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": int(key)})
+
+
+def _shift_date_years(value: Optional[date], year_delta: int) -> Optional[date]:
+    if value is None or year_delta == 0:
+        return value
+    target_year = value.year + year_delta
+    try:
+        return value.replace(year=target_year)
+    except ValueError:
+        # Handle Feb 29 in non-leap target year
+        return value.replace(year=target_year, day=28)
+
+
+def _existing_rolls_for_class(db: Session, class_id: int, academic_year_id: int) -> set[str]:
+    rows = (
+        db.query(Enrollment.roll_number)
+        .filter(
+            Enrollment.class_id == class_id,
+            Enrollment.academic_year_id == academic_year_id,
+            Enrollment.roll_number.isnot(None),
+        )
+        .all()
+    )
+    return {str(r[0]) for r in rows if r[0] is not None}
+
+
+def _superseded_invoice_ids(db: Session, student_ids: list[int]) -> set[int]:
+    if not student_ids:
+        return set()
+    rows = (
+        db.query(StudentFee.source_invoice_id)
+        .filter(
+            StudentFee.student_id.in_(student_ids),
+            StudentFee.source_invoice_id.isnot(None),
+        )
+        .all()
+    )
+    return {r[0] for r in rows if r[0] is not None}
+
+
 def _max_numeric_roll(db: Session, class_id: int, academic_year_id: int) -> int:
     rows = (
         db.query(Enrollment.roll_number)
@@ -196,12 +247,16 @@ def get_attendance_percentage(
     ).scalar() or 0
 
     if total_working == 0:
-        return 0.0
+        return None
     return round(present_count / total_working * 100, 1)
 
 
 def _get_unpaid_dues(db: Session, student_id: int, academic_year_id: int) -> list[StudentFee]:
-    """Returns StudentFee rows with outstanding balance for a student in a year."""
+    """Returns unpaid StudentFee rows (regular AND carried-forward arrears) for a student in a year.
+
+    Skips invoices whose ID is already referenced as `source_invoice_id` by a newer
+    arrear invoice so multi-year callers (like issue_tc) never double-count balances.
+    """
     ensure_enrollments_for_legacy_students(db)
     enrollment = db.query(Enrollment).filter_by(
         student_id=student_id,
@@ -214,16 +269,19 @@ def _get_unpaid_dues(db: Session, student_id: int, academic_year_id: int) -> lis
             StudentFee.enrollment_id == None,  # noqa: E711
         ).update({StudentFee.enrollment_id: enrollment.id}, synchronize_session=False)
 
-    fees = (
+    superseded_ids = _superseded_invoice_ids(db, [student_id])
+    query = (
         db.query(StudentFee)
         .join(Enrollment, Enrollment.id == StudentFee.enrollment_id)
         .filter(
             Enrollment.student_id       == student_id,
             Enrollment.academic_year_id == academic_year_id,
-            StudentFee.invoice_type     == "regular",
+            StudentFee.invoice_type.in_(["regular", "arrear"]),
         )
-        .all()
     )
+    if superseded_ids:
+        query = query.filter(StudentFee.id.notin_(superseded_ids))
+    fees = query.all()
     unpaid = []
     for sf in fees:
         paid = db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0)).filter(
@@ -296,6 +354,7 @@ def validate_pre_promotion(
         errors.append("Target academic year must be different from the source class year.")
 
     # 3. Idempotency — has this class already been promoted to this year?
+    # Allow resuming a partial run only when eligible students still lack a target-year enrollment.
     target_class_ids = [
         c.id
         for c in db.query(Class).filter_by(
@@ -311,11 +370,42 @@ def validate_pre_promotion(
             Enrollment.class_id.in_(target_class_ids),
             Enrollment.promotion_action == "promoted",
         ).count()
+    source_candidate_students = db.query(Student).join(Enrollment, Enrollment.student_id == Student.id).filter(
+        Enrollment.class_id == class_id,
+        Enrollment.academic_year_id == current_class.academic_year_id,
+        Enrollment.status.in_([
+            EnrollmentStatusEnum.active,
+            EnrollmentStatusEnum.retained,
+            EnrollmentStatusEnum.on_hold,
+            EnrollmentStatusEnum.provisional,
+        ]),
+        Student.status.notin_([
+            StudentStatusEnum.Left,
+            StudentStatusEnum.TC_Issued,
+            StudentStatusEnum.Alumni,
+        ]),
+    ).all()
     if already_promoted > 0:
-        errors.append(
-            f"Std {current_class.name} has already been promoted to {new_year.label if new_year else new_academic_year_id}. "
-            "Use undo_promotion() first if you need to re-run."
-        )
+        enrolled_in_target = set()
+        if source_candidate_students:
+            enrolled_in_target = {
+                r[0]
+                for r in db.query(Enrollment.student_id).filter(
+                    Enrollment.academic_year_id == new_academic_year_id,
+                    Enrollment.student_id.in_([s.id for s in source_candidate_students]),
+                ).all()
+            }
+        remaining_unpromoted = [s for s in source_candidate_students if s.id not in enrolled_in_target]
+        if not remaining_unpromoted:
+            errors.append(
+                f"Std {current_class.name} has already been promoted to {new_year.label if new_year else new_academic_year_id}. "
+                "Use undo_promotion() first if you need to re-run."
+            )
+        else:
+            warnings.append(
+                f"Std {current_class.name} was partially promoted earlier ({already_promoted} already moved). "
+                f"{len(remaining_unpromoted)} remaining student(s) can still be processed; already-enrolled students will be skipped."
+            )
 
     # 4. Count students in various states
     active_students = db.query(Student).join(Enrollment, Enrollment.student_id == Student.id).filter(
@@ -473,12 +563,14 @@ def generate_candidate_list(db: Session, class_id: int) -> list[dict]:
     students = [enrollment.student for enrollment in enrollments if enrollment.student]
     enrollment_by_student = {enrollment.student_id: enrollment for enrollment in enrollments}
 
-    # Get all exam results for this class in one shot
+    # Get all exam results for this class/year in one shot
     results_map: dict[int, dict] = {}
+    exam_eval_error: Optional[str] = None
     if cls:
-        # Get the most recent annual/final exam for this class
-        from app.models.base_models import Exam
-        exams = db.query(Exam).filter_by(class_id=class_id).all()
+        exams = db.query(Exam).filter_by(
+            class_id=class_id,
+            academic_year_id=cls.academic_year_id,
+        ).all()
         for exam in exams:
             try:
                 results = get_class_results(db, exam.id, class_id)
@@ -489,8 +581,9 @@ def generate_candidate_list(db: Session, class_id: int) -> list[dict]:
                         results_map[sid] = r
                     elif r["result"] == "FAIL":
                         results_map[sid] = r
-            except Exception:
-                continue
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("Failed evaluating exam %s for class %s during promotion candidate check", exam.id, class_id)
+                exam_eval_error = f"Exam '{exam.name}' evaluation failed: {exc}"
 
     student_year_ids = {
         student.id: enrollment_by_student[student.id].academic_year_id
@@ -515,16 +608,18 @@ def generate_candidate_list(db: Session, class_id: int) -> list[dict]:
     if legacy_fees:
         db.flush()
 
-    all_unpaid_fees = (
+    superseded_ids = _superseded_invoice_ids(db, list(student_year_ids.keys()))
+    unpaid_query = (
         db.query(StudentFee)
         .join(Enrollment, Enrollment.id == StudentFee.enrollment_id)
         .filter(
             StudentFee.enrollment_id.in_(enrollment_ids),
-            StudentFee.invoice_type == "regular",
+            StudentFee.invoice_type.in_(["regular", "arrear"]),
         )
-        .all()
-        if enrollment_ids else []
     )
+    if superseded_ids:
+        unpaid_query = unpaid_query.filter(StudentFee.id.notin_(superseded_ids))
+    all_unpaid_fees = unpaid_query.all() if enrollment_ids else []
     fee_ids = [sf.id for sf in all_unpaid_fees]
     paid_by_fee_id = {
         fee_id: Decimal(str(total_paid or 0))
@@ -560,13 +655,15 @@ def generate_candidate_list(db: Session, class_id: int) -> list[dict]:
 
         att_pct = get_attendance_percentage(db, student.id, class_id)
 
-        # Auto-suggest promotion action
+        # Auto-suggest promotion action (never auto-promote if exam evaluation errored)
         if student.status == StudentStatusEnum.On_Hold:
             suggested = "on_hold"
         elif student.status == StudentStatusEnum.Provisional:
             suggested = "on_hold"
         elif student.status == StudentStatusEnum.Detained:
             suggested = "retained"
+        elif exam_eval_error:
+            suggested = "on_hold"
         elif result.get("result") == "FAIL":
             suggested = "retained"
         elif not result:
@@ -582,7 +679,8 @@ def generate_candidate_list(db: Session, class_id: int) -> list[dict]:
             "enrollment_id":    enrollment_by_student[student.id].id,
             "roll_number":      enrollment_by_student[student.id].roll_number,
             "current_status":   student.status.value if hasattr(student.status, "value") else student.status,
-            "exam_result":      result.get("result", "NO_MARKS"),
+            "exam_result":      "ERROR" if exam_eval_error else result.get("result", "NO_MARKS"),
+            "exam_eval_error":  exam_eval_error,
             "percentage":       result.get("percentage"),
             "grade":            result.get("grade"),
             "pending_dues":     float(pending_amount),
@@ -591,7 +689,8 @@ def generate_candidate_list(db: Session, class_id: int) -> list[dict]:
             "flags": {
                 "has_pending_dues":  float(pending_amount) > 0,
                 "low_attendance":    att_pct is not None and att_pct < 75,
-                "no_marks_entered":  not bool(result),
+                "no_marks_entered":  not bool(result) and not bool(exam_eval_error),
+                "exam_eval_error":   bool(exam_eval_error),
                 "is_on_hold":        student.status in (StudentStatusEnum.On_Hold, StudentStatusEnum.Provisional),
             },
         })
@@ -646,11 +745,7 @@ def bulk_promote_students(
         )
 
     # ── 0. Advisory lock — serialise concurrent promotion calls ──────────────
-    # pg_advisory_xact_lock is PostgreSQL-only; skip on SQLite (tests)
-    try:
-        db.execute(text(f"SELECT pg_advisory_xact_lock({PROMOTION_LOCK_KEY})"))
-    except Exception:
-        pass  # SQLite in tests — no-op; PostgreSQL in prod handles this correctly
+    _acquire_advisory_lock(db, PROMOTION_LOCK_KEY)
 
     # ── 1. Load current class ─────────────────────────────────────────────────
     current_class = db.query(Class).filter_by(id=class_id).first()
@@ -731,19 +826,27 @@ def bulk_promote_students(
         )
 
     # ── 6. Get existing enrollments in target class (for roll number continuity)
-    existing_roll_max = _max_numeric_roll(
-        db, next_class.id if next_class else same_class.id, new_academic_year_id
+    used_rolls_next = _existing_rolls_for_class(db, next_class.id, new_academic_year_id) if next_class else set()
+    used_rolls_same = _existing_rolls_for_class(db, same_class.id, new_academic_year_id)
+    roll_counter_next = (
+        _max_numeric_roll(db, next_class.id, new_academic_year_id) + 1
+        if next_class
+        else _max_numeric_roll(db, same_class.id, new_academic_year_id) + 1
     )
-
-    roll_counter_next = existing_roll_max + 1
     roll_counter_same = _max_numeric_roll(db, same_class.id, new_academic_year_id) + 1
 
     # Sort for sequential/alphabetical strategies
     if roll_strategy == "alphabetical":
         students.sort(key=lambda s: s.name_en.lower())
 
-    # ── 7. Build report counters ───────────────────────────────────────────────
-    report = {
+    def _allocate_next_free_roll(used_rolls: set[str], counter: int) -> tuple[str, int]:
+        while str(counter) in used_rolls:
+            counter += 1
+        used_rolls.add(str(counter))
+        return str(counter), counter + 1
+
+    # ── 7. Build report counters & pre-promotion snapshots for faithful undo ───
+    report: dict[str, Any] = {
         "promoted":    [],
         "retained":    [],
         "graduated":   [],
@@ -751,7 +854,20 @@ def bulk_promote_students(
         "dropped":     [],
         "on_hold":     [],
         "errors":      [],
+        "warnings":    list(validation.get("warnings", [])),
     }
+    student_snapshots: list[dict[str, Any]] = []
+
+    def _capture_snapshot(student_obj: Student, action_name: str, src_enroll: Optional[Enrollment]) -> dict[str, Any]:
+        return {
+            "student_id": student_obj.id,
+            "action": action_name,
+            "prev_class_id": student_obj.class_id,
+            "prev_academic_year_id": student_obj.academic_year_id,
+            "prev_roll_number": student_obj.roll_number,
+            "prev_source_roll": src_enroll.roll_number if src_enroll else None,
+            "prev_status": student_obj.status.value if hasattr(student_obj.status, "value") else str(student_obj.status),
+        }
 
     # ── 8. THE MAIN LOOP — everything inside the same transaction ─────────────
     for student in students:
@@ -778,42 +894,68 @@ def bulk_promote_students(
                 sp.commit()
                 continue
 
+            source_enrollment = source_enrollment_by_student.get(student.id)
+            snapshot = _capture_snapshot(student, action, source_enrollment)
+
             if action == "promoted" and next_class:
                 target_class_id = next_class.id
-                if roll_strategy == "carry_forward" and student.roll_number is not None:
-                    roll_num = str(student.roll_number)
+                desired_roll = (
+                    (source_enrollment.roll_number if source_enrollment and source_enrollment.roll_number else None)
+                    or (str(student.roll_number) if student.roll_number is not None else None)
+                )
+                if roll_strategy == "carry_forward" and desired_roll:
+                    if desired_roll in used_rolls_next:
+                        roll_num, roll_counter_next = _allocate_next_free_roll(used_rolls_next, roll_counter_next)
+                        report["warnings"].append(
+                            f"Roll '{desired_roll}' already used in target class for {student.name_en}; assigned '{roll_num}'."
+                        )
+                    else:
+                        roll_num = desired_roll
+                        used_rolls_next.add(roll_num)
                 else:
-                    roll_num = str(roll_counter_next)
-                    roll_counter_next += 1
+                    roll_num, roll_counter_next = _allocate_next_free_roll(used_rolls_next, roll_counter_next)
                 enroll_status   = EnrollmentStatusEnum.active
                 new_student_status = StudentStatusEnum.Active
 
             elif action == "retained":
                 # Create enrollment in same standard for new year
                 target_class_id = same_class.id
-                if roll_strategy == "carry_forward" and student.roll_number is not None:
-                    roll_num = str(student.roll_number)
+                desired_roll = (
+                    (source_enrollment.roll_number if source_enrollment and source_enrollment.roll_number else None)
+                    or (str(student.roll_number) if student.roll_number is not None else None)
+                )
+                if roll_strategy == "carry_forward" and desired_roll:
+                    if desired_roll in used_rolls_same:
+                        roll_num, roll_counter_same = _allocate_next_free_roll(used_rolls_same, roll_counter_same)
+                        report["warnings"].append(
+                            f"Roll '{desired_roll}' already used in retained class for {student.name_en}; assigned '{roll_num}'."
+                        )
+                    else:
+                        roll_num = desired_roll
+                        used_rolls_same.add(roll_num)
                 else:
-                    roll_num = str(roll_counter_same)
-                    roll_counter_same += 1
+                    roll_num, roll_counter_same = _allocate_next_free_roll(used_rolls_same, roll_counter_same)
                 enroll_status   = EnrollmentStatusEnum.retained
                 new_student_status = StudentStatusEnum.Detained
 
             elif action == "graduated":
-                # No enrollment in new year — they're done
+                # No enrollment in new year — record snapshot so undo_promotion can reverse it
                 student.status = StudentStatusEnum.Alumni
+                student_snapshots.append(snapshot)
                 report["graduated"].append(student.id)
                 sp.commit()
                 continue
 
             elif action == "transferred":
                 student.status = StudentStatusEnum.TC_Issued
+                student_snapshots.append(snapshot)
                 report["transferred"].append(student.id)
                 sp.commit()
                 continue
 
             elif action == "dropped":
                 student.status = StudentStatusEnum.Left
+                student_snapshots.append(snapshot)
                 report["dropped"].append(student.id)
                 sp.commit()
                 continue
@@ -825,7 +967,6 @@ def bulk_promote_students(
                 continue
 
             # ── Create new Enrollment ─────────────────────────────────────
-            source_enrollment = source_enrollment_by_student.get(student.id)
             new_enrollment = Enrollment(
                 student_id       = student.id,
                 academic_year_id = new_academic_year_id,
@@ -845,10 +986,10 @@ def bulk_promote_students(
             # ── Update Student row (class, year, status) ──────────────────
             student.class_id         = target_class_id
             student.academic_year_id = new_academic_year_id
-            student.roll_number      = int(roll_num)   # keep legacy field in sync
+            student.roll_number      = int(roll_num) if str(roll_num).isdigit() else None
             student.status           = new_student_status
 
-            # ── Carry forward unpaid dues as arrear invoices ───────────────
+            # ── Carry forward unpaid dues (regular + prior arrears) as arrear invoices ──
             unpaid = _get_unpaid_dues(db, student.id, current_class.academic_year_id)
             for original_fee in unpaid:
                 paid_so_far = db.query(
@@ -868,6 +1009,7 @@ def bulk_promote_students(
                     )
                     db.add(arrear)
 
+            student_snapshots.append(snapshot)
             report["promoted" if action == "promoted" else "retained"].append(student.id)
             sp.commit()
 
@@ -880,10 +1022,12 @@ def bulk_promote_students(
                 "error":      str(exc),
             })
 
-    # ── 9. Mark source class as promotion-completed ────────────────────────────
-    current_class.promotion_status = "completed"
+    # ── 9. Mark source class promotion status accurately ──────────────────────
+    current_class.promotion_status = (
+        "partial" if (report["errors"] or report["on_hold"]) else "completed"
+    )
 
-    # ── 10. Write audit log ────────────────────────────────────────────────────
+    # ── 10. Write audit log (includes per-student snapshots for faithful undo) ─
     total_processed = (
         len(report["promoted"]) + len(report["retained"]) +
         len(report["graduated"]) + len(report["transferred"]) +
@@ -902,9 +1046,10 @@ def bulk_promote_students(
             "to_year":     new_academic_year_id,
             "roll_strategy": roll_strategy,
             "report_summary": {k: len(v) if isinstance(v, list) else v for k, v in report.items()},
-            "validation_warnings": validation.get("warnings", []),
+            "validation_warnings": report["warnings"],
+            "student_snapshots": student_snapshots,
         },
-        result="success" if not report["errors"] else "partial",
+        result="success" if not report["errors"] else ("partial" if total_processed > 0 else "failed"),
         error_detail=json.dumps(report["errors"]) if report["errors"] else None,
     )
 
@@ -914,7 +1059,7 @@ def bulk_promote_students(
 
     # ── 12. Build final report ────────────────────────────────────────────────
     return {
-        "success":        True,
+        "success":        len(report["errors"]) == 0,
         "from_class":     current_class_name,
         "division":       current_class.division,
         "to_class":       next_name,
@@ -927,7 +1072,7 @@ def bulk_promote_students(
         "on_hold":        len(report["on_hold"]),
         "errors":         report["errors"],
         "total_processed": total_processed,
-        "validation_warnings": validation.get("warnings", []),
+        "validation_warnings": report["warnings"],
         "roll_strategy":  roll_strategy,
     }
 
@@ -943,9 +1088,13 @@ def undo_promotion(
     performed_by: Optional[int] = None,
 ) -> dict:
     """
-    Reverses a promotion for a class.
-    Safe only before the target year is activated (status=active with daily ops).
+    Reverses a promotion for a class using normalized class lookup and
+    pre-promotion AuditLog snapshots (including graduated/transferred/dropped
+    and Std 10 students). Refuses to delete enrollments or arrears that already
+    have recorded attendance, marks, or fee payments.
     """
+    _acquire_advisory_lock(db, PROMOTION_LOCK_KEY)
+
     new_year = db.query(AcademicYear).filter_by(id=new_academic_year_id).first()
     if not new_year:
         raise ValueError(f"Academic year {new_academic_year_id} not found")
@@ -961,72 +1110,145 @@ def undo_promotion(
     if not current_class:
         raise ValueError("Class not found")
 
-    try:
-        next_name = get_next_class_name(current_class.name)
-    except ValueError:
-        raise
+    next_name = get_next_class_name(current_class.name)
+    current_canonical = normalize_class_name(current_class.name)
 
-    if next_name is None:
-        raise ValueError("Cannot undo: no next class for this standard")
-
-    # Find all enrollments that were created for this promotion
-    next_classes = db.query(Class).filter(
-        Class.name             == next_name,
-        Class.division         == current_class.division,
-        Class.academic_year_id == new_academic_year_id,
+    target_year_classes = db.query(Class).filter_by(
+        academic_year_id=new_academic_year_id,
+        division=current_class.division,
     ).all()
 
-    if not next_classes:
-        raise ValueError("No target class found — was promotion run?")
+    next_class_ids = [
+        c.id for c in target_year_classes
+        if next_name and normalize_class_name(c.name) == next_name
+    ]
+    same_class_ids = [
+        c.id for c in target_year_classes
+        if normalize_class_name(c.name) == current_canonical
+    ]
 
-    next_class_ids = [c.id for c in next_classes]
+    # Collect pre-promotion snapshots from bulk_promote audit logs for this class/target year
+    audit_logs = (
+        db.query(AuditLog)
+        .filter(
+            AuditLog.operation == AuditOperationEnum.bulk_promote,
+            AuditLog.class_id == class_id,
+            AuditLog.academic_year_id == new_academic_year_id,
+            AuditLog.result.in_(["success", "partial"]),
+        )
+        .order_by(AuditLog.id.asc())
+        .all()
+    )
+    snapshot_by_student: dict[int, dict[str, Any]] = {}
+    for entry in audit_logs:
+        try:
+            payload = json.loads(entry.payload) if isinstance(entry.payload, str) else (entry.payload or {})
+        except Exception:
+            continue
+        for snap in payload.get("student_snapshots") or []:
+            sid = snap.get("student_id")
+            if sid is not None and sid not in snapshot_by_student:
+                snapshot_by_student[int(sid)] = snap
 
-    # Get enrollments to undo
-    enrollments_to_undo = db.query(Enrollment).filter(
-        Enrollment.academic_year_id == new_academic_year_id,
-        Enrollment.class_id.in_(next_class_ids),
-        Enrollment.promotion_action == "promoted",
-    ).all()
-
-    retained_enrollments = db.query(Enrollment).filter(
-        Enrollment.academic_year_id == new_academic_year_id,
-        Enrollment.class_id.in_(
-            db.query(Class.id).filter_by(
-                name=current_class.name,
-                division=current_class.division,
-                academic_year_id=new_academic_year_id,
-            )
-        ),
-        Enrollment.promotion_action == "retained",
-    ).all()
-
+    enrollments_to_undo = (
+        db.query(Enrollment).filter(
+            Enrollment.academic_year_id == new_academic_year_id,
+            Enrollment.class_id.in_(next_class_ids),
+            Enrollment.promotion_action == "promoted",
+        ).all()
+        if next_class_ids else []
+    )
+    retained_enrollments = (
+        db.query(Enrollment).filter(
+            Enrollment.academic_year_id == new_academic_year_id,
+            Enrollment.class_id.in_(same_class_ids),
+            Enrollment.promotion_action == "retained",
+        ).all()
+        if same_class_ids else []
+    )
     all_enrollments = enrollments_to_undo + retained_enrollments
-    undone_count = 0
+    enrolled_student_ids = {e.student_id for e in all_enrollments}
+    status_only_snapshots = [
+        snap for sid, snap in snapshot_by_student.items()
+        if sid not in enrolled_student_ids and snap.get("action") in {"graduated", "transferred", "dropped"}
+    ]
 
-    for enroll in all_enrollments:
-        student = db.query(Student).filter_by(id=enroll.student_id).first()
-        if student:
-            # Revert student back to original class and year
-            student.class_id         = class_id
-            student.academic_year_id = current_class.academic_year_id
-            student.status           = StudentStatusEnum.Active
-            source_roll = enroll.original_roll_number or enroll.roll_number
-            student.roll_number = int(source_roll) if source_roll and str(source_roll).isdigit() else None
+    if not all_enrollments and not status_only_snapshots:
+        raise ValueError("No promoted records or status snapshots found to undo.")
 
-        # Delete arrear fees created during this promotion
-        arrears = db.query(StudentFee).filter(
-            StudentFee.enrollment_id     == enroll.id,
-            StudentFee.academic_year_id  == new_academic_year_id,
-            StudentFee.invoice_type      == "arrear",
+    # Pre-flight safety checks: refuse to wipe target-year attendance, marks, or paid arrears
+    enrollment_ids = [e.id for e in all_enrollments]
+    if enrollment_ids:
+        att_count = db.query(func.count(Attendance.id)).filter(Attendance.enrollment_id.in_(enrollment_ids)).scalar() or 0
+        if att_count > 0:
+            raise ValueError(
+                f"Cannot undo promotion: {att_count} attendance record(s) exist for promoted enrollments in {new_year.label}."
+            )
+        mark_count = db.query(func.count(Mark.id)).filter(Mark.enrollment_id.in_(enrollment_ids)).scalar() or 0
+        if mark_count > 0:
+            raise ValueError(
+                f"Cannot undo promotion: {mark_count} mark record(s) exist for promoted enrollments in {new_year.label}."
+            )
+        arrears_all = db.query(StudentFee).filter(
+            StudentFee.enrollment_id.in_(enrollment_ids),
+            StudentFee.academic_year_id == new_academic_year_id,
+            StudentFee.invoice_type == "arrear",
             StudentFee.source_invoice_id.isnot(None),
         ).all()
-        for arrear in arrears:
-            db.delete(arrear)
+        arrear_ids = [a.id for a in arrears_all]
+        if arrear_ids:
+            paid_count = db.query(func.count(FeePayment.id)).filter(
+                FeePayment.student_fee_id.in_(arrear_ids)
+            ).scalar() or 0
+            if paid_count > 0:
+                raise ValueError(
+                    f"Cannot undo promotion: {paid_count} fee payment(s) are already recorded against carried-forward arrear invoices."
+                )
+    else:
+        arrears_all = []
 
-        db.delete(enroll)
+    def _restore_status(raw_status: Optional[str]) -> StudentStatusEnum:
+        if raw_status:
+            for member in StudentStatusEnum:
+                if member.value == raw_status or member.name == raw_status:
+                    return member
+        return StudentStatusEnum.Active
+
+    undone_count = 0
+    for enroll in all_enrollments:
+        snap = snapshot_by_student.get(enroll.student_id)
+        student = db.query(Student).filter_by(id=enroll.student_id).first()
+        if student:
+            student.class_id = snap.get("prev_class_id", class_id) if snap else class_id
+            student.academic_year_id = (
+                snap.get("prev_academic_year_id", current_class.academic_year_id)
+                if snap else current_class.academic_year_id
+            )
+            student.status = _restore_status(snap.get("prev_status") if snap else None)
+            if snap and "prev_roll_number" in snap:
+                student.roll_number = snap["prev_roll_number"]
+            else:
+                source_roll = enroll.original_roll_number or enroll.roll_number
+                student.roll_number = int(source_roll) if source_roll and str(source_roll).isdigit() else None
         undone_count += 1
 
-    # Reset class promotion status
+    for arrear in arrears_all:
+        db.delete(arrear)
+    for enroll in all_enrollments:
+        db.delete(enroll)
+
+    for snap in status_only_snapshots:
+        student = db.query(Student).filter_by(id=snap["student_id"]).first()
+        if student:
+            student.status = _restore_status(snap.get("prev_status"))
+            if "prev_class_id" in snap:
+                student.class_id = snap["prev_class_id"]
+            if "prev_academic_year_id" in snap:
+                student.academic_year_id = snap["prev_academic_year_id"]
+            if "prev_roll_number" in snap:
+                student.roll_number = snap["prev_roll_number"]
+            undone_count += 1
+
     current_class.promotion_status = "not_started"
 
     _write_audit(
@@ -1125,6 +1347,12 @@ def clone_fee_structure(
 
     old_structures = db.query(FeeStructure).filter_by(academic_year_id=from_year_id).all()
 
+    year_delta = (
+        (to_year.start_date.year - from_year.start_date.year)
+        if from_year.start_date and to_year.start_date
+        else 0
+    )
+
     created = 0
     skipped = 0
     for fs in old_structures:
@@ -1151,7 +1379,7 @@ def clone_fee_structure(
             class_id         = new_class_id,
             fee_head_id      = fs.fee_head_id,
             amount           = fs.amount,
-            due_date         = fs.due_date,
+            due_date         = _shift_date_years(fs.due_date, year_delta),
             academic_year_id = to_year_id,
         )
         db.add(new_fs)
@@ -1189,12 +1417,12 @@ def clone_subjects(
     old_classes = db.query(Class).filter_by(academic_year_id=from_year_id).all()
     new_classes  = db.query(Class).filter_by(academic_year_id=to_year_id).all()
 
-    new_map = {(c.name, c.division): c.id for c in new_classes}
+    new_map = {(normalize_class_name(c.name), c.division): c.id for c in new_classes}
 
     created = 0
     skipped = 0
     for old_cls in old_classes:
-        new_class_id = new_map.get((old_cls.name, old_cls.division))
+        new_class_id = new_map.get((normalize_class_name(old_cls.name), old_cls.division))
         if not new_class_id:
             skipped += 1
             continue
@@ -1264,6 +1492,18 @@ def create_academic_year(
     if end_date <= start_date:
         raise ValueError("Academic year end_date must be after start_date")
 
+    # Inherit branch_id and divisions from the current active academic year when present
+    current_year = db.query(AcademicYear).filter_by(is_current=True).first()
+    branch_id = current_year.branch_id if current_year and current_year.branch_id is not None else settings.DEFAULT_BRANCH_ID
+    divisions = ["A"]
+    if current_year:
+        existing_divs = sorted({
+            c.division for c in db.query(Class.division).filter_by(academic_year_id=current_year.id).all()
+            if c.division
+        })
+        if existing_divs:
+            divisions = existing_divs
+
     new_year = AcademicYear(
         label      = label,
         start_date = start_date,
@@ -1271,6 +1511,7 @@ def create_academic_year(
         is_current = False,
         is_upcoming = True,
         status     = YearStatusEnum.draft,
+        branch_id  = branch_id,
     )
     db.add(new_year)
     try:
@@ -1279,18 +1520,20 @@ def create_academic_year(
         db.rollback()
         raise ValueError(f"Academic year '{label}' already exists")
 
-    # Auto-create all standard classes
+    # Auto-create all standard classes across existing divisions
     for name in GSEB_SUBJECTS:
-        exists = db.query(Class).filter_by(
-            name=name, academic_year_id=new_year.id
-        ).first()
-        if not exists:
-            db.add(Class(
-                name             = name,
-                division         = "A",
-                academic_year_id = new_year.id,
-                promotion_status = "not_started",
-            ))
+        for division in divisions:
+            exists = db.query(Class).filter_by(
+                name=name, division=division, academic_year_id=new_year.id
+            ).first()
+            if not exists:
+                db.add(Class(
+                    name             = name,
+                    division         = division,
+                    academic_year_id = new_year.id,
+                    branch_id        = branch_id,
+                    promotion_status = "not_started",
+                ))
 
     _write_audit(
         db, AuditOperationEnum.new_year, performed_by,
@@ -1315,6 +1558,7 @@ def activate_academic_year(
       - At least one subject configured
     Previous active year → closed.
     """
+    _acquire_advisory_lock(db, PROMOTION_LOCK_KEY)
     year = db.query(AcademicYear).filter_by(id=year_id).first()
     if not year:
         raise ValueError(f"Academic year {year_id} not found")
@@ -1463,10 +1707,15 @@ def _ensure_tc_certificate(
                 db.refresh(cert)
         return cert
 
-    try:
-        db.execute(text(f"SELECT pg_advisory_xact_lock({TC_NUMBER_LOCK_KEY})"))
-        seq_val = db.execute(text("SELECT nextval('tc_number_seq')")).scalar()
-    except (OperationalError, ProgrammingError):
+    seq_val = None
+    if _is_postgres(db):
+        try:
+            with db.begin_nested():
+                db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": int(TC_NUMBER_LOCK_KEY)})
+                seq_val = db.execute(text("SELECT nextval('tc_number_seq')")).scalar()
+        except (OperationalError, ProgrammingError) as exc:
+            logger.warning("tc_number_seq unavailable, falling back to MAX(id)+1: %s", exc)
+    if seq_val is None:
         seq_val = (db.query(func.max(TransferCertificate.id)).scalar() or 0) + 1
 
     resolved_reason = reason or "Parent's Request"

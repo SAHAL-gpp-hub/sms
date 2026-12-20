@@ -816,16 +816,17 @@ def register(data: UserRegister, db: Session = Depends(get_db)):
             ),
         )
 
-    existing = db.query(User).filter_by(email=data.email).first()
+    normalized_email = str(data.email).strip().lower()
+    existing = db.query(User).filter(func.lower(User.email) == normalized_email).first()
     if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"User with email '{data.email}' already exists",
+            detail=f"User with email '{normalized_email}' already exists",
         )
 
     user = User(
         name=data.name,
-        email=data.email,
+        email=normalized_email,
         password_hash=get_password_hash(data.password),
         role=data.role,
         is_active=True,
@@ -1025,9 +1026,10 @@ def forgot_password(
     payload: ForgotPasswordRequest,
     db: Session = Depends(get_db)
 ):
-    # Lookup user by username or email
+    # Lookup user by email (case-insensitive)
+    normalized_email = payload.username_or_email.strip().lower()
     user = db.query(User).filter(
-        User.email == payload.username_or_email
+        func.lower(User.email) == normalized_email
     ).first()
 
     # We return 202 immediately to prevent user enumeration

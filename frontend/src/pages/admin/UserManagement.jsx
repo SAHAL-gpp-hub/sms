@@ -228,7 +228,7 @@ function SendRegistrationLinkModal({ onClose }) {
     setPreviewLoading(true)
     adminAPI.getParentsByClasses(selectedClassIds)
       .then(r => setPreview(r.data))
-      .catch(() => {})
+      .catch(err => toast.error(`Failed to load parent recipients: ${extractError(err)}`))
       .finally(() => setPreviewLoading(false))
   }, [selectedClassIds])
 

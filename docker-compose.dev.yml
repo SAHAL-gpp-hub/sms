@@ -1,13 +1,12 @@
 # docker-compose.dev.yml — Development overrides
 #
 # Usage:
-#   docker-compose -f docker-compose.yml -f docker-compose.dev.yml up
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 #
 # What this adds:
-#   - Bind-mounts ./backend:/app so code changes are reflected immediately
-#     without rebuilding the image (hot-reload via uvicorn --reload).
-#   - Exposes PostgreSQL port 5432 to the host so you can connect with
-#     psql / pgAdmin / DBeaver for local debugging.
+#   - Bind-mounts ./backend:/app for live hot-reload (uvicorn --reload).
+#   - Exposes backend port 8000 and PostgreSQL port 5432 to localhost only.
+#   - Enables Swagger /docs and relaxes secure cookies for local HTTP.
 #
 # IMPORTANT: Never use this file in production.
 
@@ -15,9 +14,15 @@ services:
   backend:
     volumes:
       - ./backend:/app
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      ENABLE_DOCS: "true"
+      REFRESH_COOKIE_SECURE: "false"
+      CORS_ORIGINS: '["http://localhost","http://localhost:5173","http://127.0.0.1:5173"]'
     command: >
       sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
 
   db:
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"

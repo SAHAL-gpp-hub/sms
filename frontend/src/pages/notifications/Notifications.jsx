@@ -159,7 +159,7 @@ function CustomMessageComposer({ onSent }) {
     setLoadingClasses(true)
     setupAPI.getClasses()
       .then(r => setClasses(r.data || []))
-      .catch(() => {})
+      .catch(err => setError(`Failed to load classes: ${extractError(err)}`))
       .finally(() => setLoadingClasses(false))
   }, [])
 
@@ -172,7 +172,7 @@ function CustomMessageComposer({ onSent }) {
     setLoadingStudents(true)
     studentAPI.list({ class_id: form.class_id, page_size: 200 })
       .then(r => setStudents(r.data?.items || r.data || []))
-      .catch(() => {})
+      .catch(err => setError(`Failed to load students: ${extractError(err)}`))
       .finally(() => setLoadingStudents(false))
   }, [form.recipient_type, form.class_id])
 

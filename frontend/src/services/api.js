@@ -146,9 +146,11 @@ export async function openSignedPdfWithPoll(tokenPath, pdfPath, params = {}, opt
       while (Date.now() < deadline) {
         let res
         try {
-          res = await api.get(statusUrl, { responseType: 'blob', validateStatus: s => s < 500 })
+          // Use validateStatus: () => true so HTTP 500 render errors are read and shown
+          // immediately instead of being swallowed as "network blips" until timeout.
+          res = await api.get(statusUrl, { responseType: 'blob', validateStatus: () => true })
         } catch {
-          // network blip — keep polling until timeout
+          // genuine network blip — keep polling until timeout
           await new Promise(r => setTimeout(r, pollIntervalMs))
           continue
         }
@@ -164,11 +166,14 @@ export async function openSignedPdfWithPoll(tokenPath, pdfPath, params = {}, opt
           return
         }
         if (res.status >= 400) {
-          // 500 = render failed; read the detail message from the blob if possible
           let detail = 'PDF generation failed'
           try {
-            detail = JSON.parse(await res.data.text())?.detail || detail
-          } catch { /* keep default */ }
+            const text = await res.data.text()
+            const parsed = JSON.parse(text)
+            detail = parsed?.detail || parsed?.message || detail
+          } catch {
+            detail = `${res.status}: ${res.statusText || detail}`
+          }
           throw new Error(detail)
         }
         await new Promise(r => setTimeout(r, pollIntervalMs))
@@ -262,6 +267,23 @@ function logSlowRequest(config, prefix = 'request') {
   }
 }
 
+let _refreshInFlight = null
+
+async function decodeBlobErrorIfNeeded(err) {
+  const data = err?.response?.data
+  if (typeof Blob !== 'undefined' && data instanceof Blob) {
+    try {
+      const text = await data.text()
+      const parsed = JSON.parse(text)
+      if (parsed && typeof parsed === 'object') {
+        err.response.data = parsed
+      }
+    } catch {
+      // leave Blob untouched if it isn't JSON
+    }
+  }
+}
+
 api.interceptors.response.use(
   res => {
     logSlowRequest(res.config, 'API request')
@@ -269,6 +291,7 @@ api.interceptors.response.use(
   },
   async err => {
     logSlowRequest(err.config, 'failed API request')
+    await decodeBlobErrorIfNeeded(err)
     const url = err.config?.url || ''
     const shouldHandleAuth =
       err.response &&
@@ -276,11 +299,18 @@ api.interceptors.response.use(
       !url.startsWith('/student-auth') &&
       !url.startsWith('/auth/login') &&
       !url.startsWith('/auth/verify-2fa') &&
+      !url.startsWith('/auth/refresh') &&
       !err.config?._skipAuthRecovery
 
     if (shouldHandleAuth) {
       try {
-        const refresh = await api.post('/auth/refresh', null, { _skipAuthRecovery: true })
+        // Single-flight refresh lock prevents concurrent 401s from triggering
+        // refresh-token reuse detection and logging the user out.
+        if (!_refreshInFlight) {
+          _refreshInFlight = api.post('/auth/refresh', null, { _skipAuthRecovery: true })
+            .finally(() => { _refreshInFlight = null })
+        }
+        const refresh = await _refreshInFlight
         if (refresh.data?.access_token) {
           setToken(refresh.data.access_token)
           setAuthUser(normalizeAuthUser(refresh.data))
@@ -334,7 +364,8 @@ async function getCurrentYearId() {
         return _currentYearId
       })
       .catch(() => {
-        // If the endpoint fails (e.g. no year set up yet), fall back to unfiltered
+        // Clear cached promise so transient failures do not lock the session to null.
+        _currentYearPromise = null
         return null
       })
   }

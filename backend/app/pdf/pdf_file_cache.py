@@ -78,13 +78,15 @@ def get_cached_pdf(key: str) -> Optional[Path]:
 
 
 def store_pdf(key: str, pdf_bytes: bytes) -> Path:
-    """Write PDF bytes to disk. Returns the file path.
+    """Write PDF bytes to disk atomically. Returns the file path.
 
     Handles mkdir automatically. If the cache dir exceeds the size limit,
     evicts oldest files first.
     """
     path = cache_path_for(key)
-    path.write_bytes(pdf_bytes)
+    tmp_path = path.with_suffix(f"{path.suffix}.{os.getpid()}.tmp")
+    tmp_path.write_bytes(pdf_bytes)
+    os.replace(tmp_path, path)
     logger.debug("PDF file cache store: %s (%d bytes)", key, len(pdf_bytes))
     _enforce_size_limit()
     return path

@@ -56,14 +56,15 @@ class FileStorageService:
                 detail=f"File size exceeds maximum permitted limit of {MAX_FILE_SIZE // (1024*1024)}MB.",
             )
 
-        mime_type = file.content_type or mimetypes.guess_type(file.filename)[0] or "application/octet-stream"
+        file_name = file.filename or "upload"
+        mime_type = file.content_type or mimetypes.guess_type(file_name)[0] or "application/octet-stream"
         if mime_type not in ALLOWED_MIME_TYPES:
             raise HTTPException(
                 status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
                 detail=f"File type '{mime_type}' is not allowed. Supported formats: PDF, images (JPEG, PNG, WebP), Word, Excel, ZIP, Text.",
             )
 
-        return file.filename, mime_type
+        return file_name, mime_type
 
     def save_file(self, homework_id: int, file: UploadFile, content: bytes) -> Tuple[str, str, int, str]:
         file_name, mime_type = self.validate_file(file, content)
@@ -110,9 +111,10 @@ class FileStorageService:
         return file_name, relative_path, len(content), mime_type
 
     def get_full_path(self, relative_path: str) -> Path:
-        full_path = (self.base_dir / relative_path).resolve()
-        # Security: Prevent path traversal
-        if not str(full_path).startswith(str(self.base_dir.resolve())):
+        base_resolved = self.base_dir.resolve()
+        full_path = (base_resolved / relative_path).resolve()
+        # Security: Prevent path traversal (handles sibling-prefix bypasses like homework_evil/)
+        if not full_path.is_relative_to(base_resolved):
             raise HTTPException(status_code=400, detail="Invalid file path.")
         if not full_path.exists():
             raise HTTPException(status_code=404, detail="Attachment file not found on disk.")

@@ -7,6 +7,7 @@ logged-in user's linked student. No new DB tables needed — S9 RBAC handles
 access control.
 """
 
+import logging
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -22,6 +23,7 @@ from app.services.homework_service import homework_service
 from app.schemas.homework import HomeworkCompletionCreate
 from app.pdf.marksheet_pdf import render_marksheet_pdf
 
+logger = logging.getLogger("sms.portal")
 router = APIRouter(prefix="/api/v1/portal", tags=["Portal"])
 
 CORRECTION_FIELDS = {
@@ -154,7 +156,8 @@ def get_my_results(
                 match["name"]    = exam.name
                 match["exam_date"] = str(exam.exam_date) if exam.exam_date else None
                 all_results.append(match)
-        except Exception:
+        except (LookupError, ValueError) as exc:
+            logger.warning("Skipping exam %s for student %s due to missing/invalid data: %s", exam.id, sid, exc)
             continue
 
     # Sort by exam_date descending (None last)

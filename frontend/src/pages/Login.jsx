@@ -615,7 +615,7 @@ export default function Login() {
                 <div className="lr-fields">
                   <div className="lr-field">
                     <label className="lr-field-label" htmlFor="lr-otp">Verification Code</label>
-                    <p className="lr-otp-hint">Enter the 6-digit code sent to your 2FA destination. Codes expire in 5 minutes.</p>
+                    <p className="lr-otp-hint">Enter the 6-digit code sent to your 2FA destination. Codes expire in 10 minutes.</p>
                     <div className="lr-field-wrap">
                       <input id="lr-otp" type="text" className="lr-input lr-otp-input"
                         value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,'').slice(0,6))}

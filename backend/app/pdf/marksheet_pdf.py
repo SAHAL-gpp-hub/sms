@@ -86,7 +86,7 @@ def render_marksheet_pdf(
         html_content = template.render(
             students=results,
             exam_name=exam.name if exam else "Exam",
-            academic_year=year.label if year else "2025-26",
+            academic_year=year.label if year else "—",
             generated_date=date.today().strftime("%d %B %Y"),
             logo_src=_logo_b64(),
         )
@@ -111,7 +111,7 @@ def render_marksheet_pdf(
     logo = _logo_b64()
     render_ctx = dict(
         exam_name=exam.name if exam else "Exam",
-        academic_year=year.label if year else "2025-26",
+        academic_year=year.label if year else "—",
         generated_date=date.today().strftime("%d %B %Y"),
         logo_src=logo,
     )

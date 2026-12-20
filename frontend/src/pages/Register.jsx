@@ -4,6 +4,19 @@ import toast from 'react-hot-toast'
 
 import { authAPI, extractError } from '../services/api'
 
+function defaultAcademicYear() {
+  const now = new Date()
+  const startYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1
+  const endYear = startYear + 1
+  return {
+    yearLabel: `${startYear}-${String(endYear).slice(-2)}`,
+    yearStart: `${startYear}-06-01`,
+    yearEnd: `${endYear}-05-31`,
+  }
+}
+
+const DEFAULT_YEAR = defaultAcademicYear()
+
 const EMPTY_FORM = {
   name: '',
   email: '',
@@ -12,9 +25,9 @@ const EMPTY_FORM = {
   schoolName: '',
   schoolPhone: '',
   schoolAddress: '',
-  yearLabel: '2026-27',
-  yearStart: '2026-06-01',
-  yearEnd: '2027-05-31',
+  yearLabel: DEFAULT_YEAR.yearLabel,
+  yearStart: DEFAULT_YEAR.yearStart,
+  yearEnd: DEFAULT_YEAR.yearEnd,
   standards: '1,2,3,4,5,6,7,8,9,10',
   divisions: 'A',
 }

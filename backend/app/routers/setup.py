@@ -1,3 +1,4 @@
+from datetime import date
 from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.orm import Session
 from typing import Optional
@@ -5,7 +6,7 @@ from pydantic import BaseModel
 from app.core.database import get_db
 from app.core.config import settings
 from app.core.cache import response_cache
-from app.models.base_models import AcademicYear, Class
+from app.models.base_models import AcademicYear, Class, YearStatusEnum
 from app.routers.auth import CurrentUser, require_role
 from app.services.yearend_service import normalize_class_name
 
@@ -23,18 +24,25 @@ def seed_data(
     db: Session = Depends(get_db),
     _: CurrentUser = Depends(require_role("admin")),
 ):
-    year = db.query(AcademicYear).filter_by(label="2025-26").first()
+    year = db.query(AcademicYear).filter_by(is_current=True).first()
     if not year:
-        year = AcademicYear(
-            label="2025-26",
-            start_date="2025-06-01",
-            end_date="2026-03-31",
-            is_current=True,
-            branch_id=settings.DEFAULT_BRANCH_ID,
-        )
-        db.add(year)
-        db.commit()
-        db.refresh(year)
+        today = date.today()
+        start_year = today.year if today.month >= 4 else today.year - 1
+        end_year = start_year + 1
+        label = f"{start_year}-{str(end_year)[-2:]}"
+        year = db.query(AcademicYear).filter_by(label=label).first()
+        if not year:
+            year = AcademicYear(
+                label=label,
+                start_date=date(start_year, 6, 1),
+                end_date=date(end_year, 5, 31),
+                is_current=True,
+                status=YearStatusEnum.active,
+                branch_id=settings.DEFAULT_BRANCH_ID,
+            )
+            db.add(year)
+            db.commit()
+            db.refresh(year)
 
     class_names = ["Nursery", "LKG", "UKG", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
     for name in class_names:

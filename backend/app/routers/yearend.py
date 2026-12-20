@@ -588,7 +588,7 @@ def seed_holidays(
     db: Session = Depends(get_db),
     _: CurrentUser = Depends(require_role("admin")),
 ):
-    """Seeds standard Gujarat school holidays for 2025-26."""
+    """Seeds standard Gujarat school holidays derived from the target academic year dates."""
     count = calendar_service.seed_standard_holidays(db, year_id)
     return {"seeded": count, "message": f"Seeded {count} holiday events for year {year_id}"}
 

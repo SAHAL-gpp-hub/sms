@@ -670,11 +670,19 @@ function PromotionTab({ years, onRefresh }) {
         force:           forcePromote,
       })
       const job = await waitForJob(r.data)
-      const classResult = job.result?.classes?.[0]?.result || job
-      setResult({ type: job.status === 'failed' ? 'error' : 'success', data: classResult, job })
+      const classEntry = job.result?.classes?.[0]
+      const classResult = classEntry?.result || job
+      const partialErrors = Array.isArray(classResult?.errors) ? classResult.errors : []
+      const failed = job.status === 'failed' || classResult?.success === false || partialErrors.length > 0
+      setResult({ type: failed ? 'error' : 'success', data: classResult, job })
       setPhase('done')
-      if (job.status === 'failed') {
-        toast.error(job.error || 'Promotion job failed')
+      if (failed) {
+        const errMsg = job.error || classEntry?.error || (
+          partialErrors.length > 0
+            ? `${partialErrors.length} student(s) failed during promotion. Review the error list below.`
+            : 'Promotion job failed'
+        )
+        toast.error(errMsg)
       } else {
         toast.success(`Promotion job complete — ${job.progress}%`)
       }
@@ -1813,7 +1821,7 @@ function AuditLogTab({ years }) {
 
   useEffect(() => { fetchLogs() }, [fetchLogs])
 
-  const OPS = ['bulk_promote', 'lock_marks', 'clone_fees', 'clone_subjects', 'undo_promotion', 'activate_year']
+  const OPS = ['bulk_promote', 'lock_marks', 'clone_fees', 'clone_subjects', 'undo_promote', 'activate_year', 'new_year', 'close_year', 'issue_tc']
   const yearOptions = years.map(y => ({ value: String(y.id), label: y.label }))
   const formatPayload = (payload) => {
     if (!payload) return ''
@@ -1929,11 +1937,20 @@ export default function YearEnd() {
   const [years, setYears]               = useState([])
   const [currentYear, setCurrentYear]   = useState(null)
 
+  const [loadError, setLoadError]       = useState('')
+
   const loadData = useCallback(async () => {
-    const yearRes = await yearendAPI.getYears()
-    setYears(yearRes.data)
-    const curr = yearRes.data.find(y => y.is_current)
-    if (curr) setCurrentYear(curr)
+    try {
+      setLoadError('')
+      const yearRes = await yearendAPI.getYears()
+      setYears(yearRes.data)
+      const curr = yearRes.data.find(y => y.is_current)
+      setCurrentYear(curr || null)
+    } catch (err) {
+      const msg = extractError(err)
+      setLoadError(msg)
+      toast.error(`Failed to load academic years: ${msg}`)
+    }
   }, [])
 
   useEffect(() => {
@@ -1955,6 +1972,13 @@ export default function YearEnd() {
         title="Year-End Management"
         subtitle="Draft → Activate → Promote → Lock → Close"
       />
+
+      {loadError && (
+        <div role="alert" style={{ padding: '10px 14px', marginBottom: 14, borderRadius: 10, background: 'var(--danger-50, #fef2f2)', border: '1px solid var(--danger-200, #fecaca)', color: 'var(--danger-700, #b91c1c)', fontSize: 13, fontWeight: 600 }}>
+          Could not load academic years: {loadError}
+          <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 10 }} onClick={loadData}>Retry</button>
+        </div>
+      )}
 
       {currentYear && (
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '5px 14px', background: 'var(--brand-50)', border: '1px solid var(--brand-200)', borderRadius: 20, marginBottom: 18, fontSize: 13, fontWeight: 700, color: 'var(--brand-700)' }}>

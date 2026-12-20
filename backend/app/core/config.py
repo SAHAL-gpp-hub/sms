@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     SQL_TIMING_LOG_ENABLED: bool = True
     SQL_SLOW_QUERY_MS: int = 250
     RUN_STARTUP_MIGRATIONS: bool = True
+    ENABLE_DOCS: bool = True
     BLOB_READ_WRITE_TOKEN: str | None = None
     CRON_SECRET: str | None = None
 
