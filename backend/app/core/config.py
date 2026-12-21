@@ -14,6 +14,7 @@ FIXES:
     day; teachers log in once in the morning.
 """
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 
 
@@ -75,6 +76,13 @@ class Settings(BaseSettings):
     # only and used as a unique identifier.  Override in .env for production.
     PORTAL_EMAIL_DOMAIN: str = "portal.sms.local"
     DEFAULT_BRANCH_ID: int | None = None
+
+    @field_validator("DEFAULT_BRANCH_ID", mode="before")
+    @classmethod
+    def _empty_branch_id_to_none(cls, value):
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        return value
 
     # ── Student / parent self-activation ─────────────────────────────────
     ACTIVATION_TOKEN_EXPIRE_MINUTES: int = 15
