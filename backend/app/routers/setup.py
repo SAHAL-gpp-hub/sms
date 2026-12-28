@@ -6,9 +6,18 @@ from pydantic import BaseModel
 from app.core.database import get_db
 from app.core.config import settings
 from app.core.cache import response_cache
+from app.core.constants import CLASS_ORDER
 from app.models.base_models import AcademicYear, Class, YearStatusEnum
 from app.routers.auth import CurrentUser, require_role
 from app.services.yearend_service import normalize_class_name
+
+_CLASS_ORDER_INDEX = {name.lower(): idx for idx, name in enumerate(CLASS_ORDER)}
+
+
+def _class_sort_key(cls: Class) -> tuple[int, str, str, int]:
+    norm = normalize_class_name(cls.name or "")
+    idx = _CLASS_ORDER_INDEX.get(norm.lower(), len(CLASS_ORDER))
+    return (idx, norm.lower(), (cls.division or "").upper(), cls.id or 0)
 
 router = APIRouter(prefix="/api/v1/setup", tags=["Setup"])
 
@@ -72,6 +81,7 @@ def get_classes(
         classes = db.query(Class).filter_by(academic_year_id=academic_year_id).all()
     else:
         classes = db.query(Class).all()   # ← was filtering by current year
+    classes.sort(key=_class_sort_key)
     payload = [{"id": c.id, "name": c.name, "division": c.division, "academic_year_id": c.academic_year_id, "branch_id": c.branch_id} for c in classes]
     response_cache.set(cache_key, payload, ttl_seconds=300)
     return payload
