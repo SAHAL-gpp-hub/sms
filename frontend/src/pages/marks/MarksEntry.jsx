@@ -435,13 +435,37 @@ const RESPONSIVE_CSS = `
      MOBILE (≤ 640px)
      ════════════════════════════════════════════════════════════════════ */
   @media (max-width: 640px) {
+    .me-control-panel {
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
     .me-control-title {
       align-items: flex-start;
       flex-direction: column;
-      gap: 4px;
+      gap: 2px;
+      margin-bottom: 8px;
+    }
+    .me-year-select-wrap {
+      display: none !important;
     }
     .me-context-strip {
-      grid-template-columns: 1fr;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .me-stat-card {
+      padding: 8px 10px;
+    }
+    .me-stat-label {
+      font-size: 9.5px;
+      margin-bottom: 2px;
+    }
+    .me-stat-value {
+      font-size: 14.5px;
+    }
+    .me-stat-note {
+      font-size: 10.5px;
+      margin-top: 1px;
     }
     .me-add-grid {
       grid-template-columns: 1fr;
@@ -450,10 +474,12 @@ const RESPONSIVE_CSS = `
     .me-add-grid > * { grid-column: 1 / -1 !important; }
 
     .me-exam-group {
-      flex-direction: column;
+      flex-direction: row;
       width: 100%;
+      align-items: stretch;
     }
-    .me-exam-group > * { width: 100%; }
+    .me-exam-group select { flex: 1; min-width: 0; }
+    .me-exam-group .btn { width: auto; flex-shrink: 0; white-space: nowrap; }
 
     .me-newexam-row { flex-direction: column; align-items: stretch; }
     .me-newexam-type, .me-newexam-date { width: 100%; min-width: 0; }
@@ -509,10 +535,11 @@ const RESPONSIVE_CSS = `
 
   @media (max-width: 768px) {
     .me-entry-table { display: none; }
+    .me-scroll-hint { display: none !important; }
     .me-mobile-card-list {
       display: grid;
-      gap: 12px;
-      padding: 12px;
+      gap: 10px;
+      padding: 10px;
     }
     .me-student-mark-card {
       border: 1px solid var(--border-default);
@@ -525,14 +552,14 @@ const RESPONSIVE_CSS = `
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 12px;
+      padding: 10px 12px;
       background: var(--gray-50);
       border-bottom: 1px solid var(--border-subtle);
     }
     .me-subject-mark-row {
       display: grid;
-      gap: 8px;
-      padding: 12px;
+      gap: 6px;
+      padding: 9px 12px;
       border-bottom: 1px solid var(--border-subtle);
     }
     .me-subject-mark-row:last-child { border-bottom: 0; }
@@ -682,13 +709,13 @@ const StudentMarksCard = memo(function StudentMarksCard({ student, subjects, mar
   return (
     <article className="me-student-mark-card">
       <div className="me-student-mark-header">
-        <div>
-          <div style={{ fontWeight: 850, color: 'var(--text-primary)' }}>{student.student_name}</div>
-          <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 2 }}>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ fontWeight: 850, fontSize: 13.5, lineHeight: 1.25, color: 'var(--text-primary)' }}>{student.student_name}</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginTop: 2 }}>
             Roll {student.roll_number || '-'}
           </div>
         </div>
-        <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--brand-700)', background: 'var(--brand-50)', border: '1px solid var(--brand-200)', borderRadius: 999, padding: '3px 8px' }}>
+        <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--brand-700)', background: 'var(--brand-50)', border: '1px solid var(--brand-200)', borderRadius: 999, padding: '3px 9px', whiteSpace: 'nowrap', flexShrink: 0 }}>
           {subjects.length} subject{subjects.length === 1 ? '' : 's'}
         </span>
       </div>
@@ -2006,20 +2033,21 @@ export default function MarksEntry() {
             placeholder="Select class..."
             style={{ flex: 1, minWidth: '180px' }}
           />
-          <Select
-            value={selectedYear}
-            onChange={e => {
-              if (!confirmLoseMarksDraft()) return
-              setSelectedYearId(e.target.value)
-              setSelectedExam('')
-              setGridData(null)
-              setSubjectFilter('all')
-              setDirty(false)
-            }}
-            options={yearOptions}
-            placeholder="Select year..."
-            style={{ flex: 1, minWidth: '160px' }}
-          />
+          <div className="me-year-select-wrap" style={{ flex: 1, minWidth: '160px' }}>
+            <Select
+              value={selectedYear}
+              onChange={e => {
+                if (!confirmLoseMarksDraft()) return
+                setSelectedYearId(e.target.value)
+                setSelectedExam('')
+                setGridData(null)
+                setSubjectFilter('all')
+                setDirty(false)
+              }}
+              options={yearOptions}
+              placeholder="Select year..."
+            />
+          </div>
           <div className="me-exam-group">
             <select
               className="input"
@@ -2318,7 +2346,7 @@ export default function MarksEntry() {
                             {gridData.subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
                           </select>
                         </label>
-                        {subjectFilter === 'all' && <span className="me-info-chip warning">Scroll right for all subjects</span>}
+                        {subjectFilter === 'all' && <span className="me-info-chip warning me-scroll-hint">Scroll right for all subjects</span>}
                       </div>
                       {isCompactMarksLayout && (
                         <div className="me-mobile-card-list">
