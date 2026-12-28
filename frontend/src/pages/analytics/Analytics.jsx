@@ -55,7 +55,7 @@ function LazyChart({ height = 260, children }) {
 }
 
 export default function Analytics() {
-  const { selectedYearId, selectedYear, years } = useAcademicYear()
+  const { selectedYearId, selectedYear } = useAcademicYear()
   const [months, setMonths] = useState(12)
   const [attendanceMonths, setAttendanceMonths] = useState(3)
   const [riskThreshold, setRiskThreshold] = useState(75)
@@ -175,12 +175,10 @@ export default function Analytics() {
         title="Analytics Dashboard"
         subtitle={`School-wide finance, academics, and attendance insights for ${selectedYear?.label || 'the selected academic year'}.`}
         actions={(
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <select className="input" value={activeYearId || ''} disabled>
-              {years.map(year => <option key={year.id} value={year.id}>{year.label}</option>)}
-            </select>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <select
               className="input"
+              style={{ width: 'auto', minWidth: 140 }}
               value={selectedExamClassId}
               onChange={e => {
                 setSelectedExamClassId(e.target.value)
@@ -196,6 +194,7 @@ export default function Analytics() {
             </select>
             <select
               className="input"
+              style={{ width: 'auto', minWidth: 160 }}
               value={activeExamId || ''}
               disabled={visibleExamOptions.length === 0}
               onChange={e => setExamId(Number(e.target.value) || null)}
@@ -216,7 +215,7 @@ export default function Analytics() {
       </SectionPanel>
 
       <div className="dashboard-grid">
-        <SectionPanel title="Monthly Fee Collection" subtitle="Last N months">
+        <SectionPanel title="Monthly Fee Collection" subtitle={`Last ${months} months`}>
           <div style={{ marginBottom: 8 }}>
             <select className="input" value={months} onChange={e => setMonths(Number(e.target.value))}>
               <option value={6}>Last 6 months</option>
@@ -250,7 +249,7 @@ export default function Analytics() {
                   <YAxis />
                   <Tooltip formatter={(value) => [`${value}%`, 'Avg %']} />
                   <Legend />
-                  <Bar dataKey="avg_percentage" name="Avg %" fill="#16a34a" />
+                  <Bar dataKey="avg_percentage" name="Avg %" fill="#16a34a" maxBarSize={48} />
                 </BarChart>
               </ResponsiveContainer>
             </LazyChart>
@@ -327,6 +326,7 @@ export default function Analytics() {
 
         <SectionPanel title="At-Risk Attendance" subtitle="Students below threshold this month">
           <div style={{ marginBottom: 8 }}>
+            <label className="label" style={{ display: 'block', marginBottom: 4 }}>Threshold (%)</label>
             <input
               className="input"
               type="number"

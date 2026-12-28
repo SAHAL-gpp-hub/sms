@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { studentAPI, setupAPI, extractError } from '../../services/api'
-import { getRole } from '../../services/auth'
+import { getAuthUser, getRole } from '../../services/auth'
 import { PageHeader, SearchInput, Select, TableSkeleton, EmptyState, ConfirmModal, StatusBadge, FilterRow } from '../../components/UI'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import StudentImportPanel from './StudentImportPanel'
@@ -218,7 +218,12 @@ export default function StudentList() {
     enabled: selectedYearId != null && Number.isFinite(Number(selectedYearId)) && Number(selectedYearId) > 0,
     queryFn: async () => {
       const r = await setupAPI.getClasses(selectedYearId)
-      return r.data || []
+      const all = r.data || []
+      if (!isAdmin) {
+        const assignedIds = getAuthUser()?.assignedClassIds ?? []
+        return assignedIds.length > 0 ? all.filter(c => assignedIds.includes(c.id)) : []
+      }
+      return all
     },
   })
 
@@ -306,11 +311,11 @@ export default function StudentList() {
               </button>
             )}
             {isAdmin && (
-              <Link to="/students/new" className="btn btn-primary" style={{ textDecoration: 'none' }}>
-                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <Link to="/students/new" className="btn btn-primary" aria-label="Add Student" style={{ textDecoration: 'none', whiteSpace: 'nowrap' }}>
+                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
                 </svg>
-                <span className="btn-add-label">Add Student</span>
+                <span>Add Student</span>
               </Link>
             )}
           </>
@@ -323,7 +328,7 @@ export default function StudentList() {
         <SearchInput
           value={search}
           onChange={setSearch}
-          placeholder="Search by name, GR, contact…"
+          placeholder="Search name, GR, phone…"
           style={{ flex: 1, minWidth: '180px' }}
         />
         <Select

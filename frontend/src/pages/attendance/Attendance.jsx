@@ -514,6 +514,7 @@ export default function Attendance() {
       {/* Filters */}
       <FilterRow>
         <Select
+          label="Class"
           value={selectedClass}
           onChange={e => {
             if (!confirmDiscard()) return

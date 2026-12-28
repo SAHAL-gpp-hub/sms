@@ -49,6 +49,15 @@ export default function Layout() {
     return () => { document.body.style.overflow = '' }
   }, [sidebarOpen])
 
+  // Auto-close drawer cleanly when resizing across the desktop/mobile breakpoint
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth > 1024) setSidebarOpen(false)
+    }
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
+
   return (
     <div className="app-shell">
       <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />

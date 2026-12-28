@@ -226,6 +226,7 @@ export default function Login() {
           padding: 48px 52px 120px;
           flex-shrink: 0;
           overflow: hidden;
+          background: #0a2e1b;
           z-index: 2;
           /* 
            * clip-path: S-curve on the right edge.
@@ -322,23 +323,23 @@ export default function Login() {
             0 12px 32px rgba(14,62,38,0.08),
             0 48px 80px rgba(14,62,38,0.12);
           border: 1px solid rgba(14,62,38,0.06);
-          animation: fadeUp .6s ease-out .2s both;
+          animation: fadeUp .35s ease-out both;
         }
 
         /* Brand */
-        .lr-brand { display:flex; align-items:center; gap:22px; margin-bottom:40px; animation:fadeUp .6s ease-out .1s both; }
+        .lr-brand { display:flex; align-items:center; gap:22px; margin-bottom:40px; }
         .lr-logo { width:110px; height:110px; object-fit:contain; border-radius:50%; background:#fff; padding:4px; box-shadow:0 6px 24px rgba(0,0,0,0.35),0 0 0 3px rgba(234,179,8,0.5); flex-shrink:0; }
         .lr-brand-text { display:flex; flex-direction:column; }
-        .lr-brand-name { font-family:'Playfair Display',Georgia,serif; font-size:38px; font-weight:700; color:#fff; line-height:1.05; letter-spacing:-.02em; }
-        .lr-brand-loc { font-size:13.5px; font-weight:700; color:rgba(255,255,255,0.68); letter-spacing:.14em; text-transform:uppercase; margin-top:7px; }
-        .lr-brand-trust { font-size:10.5px; font-weight:500; color:rgba(255,255,255,0.42); letter-spacing:.07em; text-transform:uppercase; margin-top:3px; }
+        .lr-brand-name { font-family:'Playfair Display',Georgia,serif; font-size:38px; font-weight:700; color:#fff; line-height:1.05; letter-spacing:-.02em; text-shadow:0 2px 10px rgba(0,0,0,0.35); }
+        .lr-brand-loc { font-size:13.5px; font-weight:700; color:rgba(255,255,255,0.88); letter-spacing:.14em; text-transform:uppercase; margin-top:7px; }
+        .lr-brand-trust { font-size:10.5px; font-weight:500; color:rgba(255,255,255,0.72); letter-spacing:.07em; text-transform:uppercase; margin-top:3px; }
 
         /* Eyebrow */
-        .lr-eyebrow { display:flex; align-items:center; gap:10px; font-size:11px; font-weight:800; letter-spacing:.18em; text-transform:uppercase; color:#eab308; margin-bottom:16px; animation:fadeUp .6s ease-out .2s both; }
-        .lr-eyebrow-icon { width:28px; height:28px; border-radius:8px; background:rgba(234,179,8,0.15); border:1px solid rgba(234,179,8,0.3); display:flex; align-items:center; justify-content:center; flex-shrink:0; color:#eab308; }
+        .lr-eyebrow { display:flex; align-items:center; gap:10px; font-size:11px; font-weight:800; letter-spacing:.18em; text-transform:uppercase; color:#facc15; margin-bottom:16px; }
+        .lr-eyebrow-icon { width:28px; height:28px; border-radius:8px; background:rgba(234,179,8,0.18); border:1px solid rgba(234,179,8,0.4); display:flex; align-items:center; justify-content:center; flex-shrink:0; color:#facc15; }
 
         /* Hero */
-        .lr-h1 { font-family:'Playfair Display',Georgia,serif; font-size:clamp(34px,3.8vw,52px); font-weight:800; color:#fff; line-height:1.06; letter-spacing:-.03em; margin-bottom:36px; animation:fadeUp .65s ease-out .25s both; }
+        .lr-h1 { font-family:'Playfair Display',Georgia,serif; font-size:clamp(34px,3.8vw,52px); font-weight:800; color:#ffffff; line-height:1.06; letter-spacing:-.03em; margin-bottom:36px; text-shadow:0 2px 12px rgba(0,0,0,0.35); }
         .lr-h1 em { font-style:italic; color:#eab308; }
 
         /* VM card */

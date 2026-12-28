@@ -206,7 +206,7 @@ export default function HomeworkList() {
               <input
                 type="text"
                 className="input"
-                placeholder="Search title or subject..."
+                placeholder="Search homework…"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 style={{ width: '100%', paddingLeft: '34px', borderRadius: '10px', height: '40px' }}

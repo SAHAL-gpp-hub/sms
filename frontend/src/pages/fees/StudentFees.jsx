@@ -324,7 +324,9 @@ export default function StudentFees() {
       <div className="card" style={{ marginBottom: '14px' }}>
         <div className="card-header">
           <div className="card-title">Fee Breakdown</div>
-          <div style={{ fontSize: '12px', color: 'var(--text-tertiary)' }}>{ledger.items?.length || 0} items</div>
+          <div style={{ fontSize: '12px', color: 'var(--text-tertiary)' }}>
+            {ledger.items?.length || 0} item{(ledger.items?.length || 0) === 1 ? '' : 's'}
+          </div>
         </div>
         {!ledger.items?.length ? (
           <EmptyState

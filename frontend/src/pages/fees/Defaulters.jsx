@@ -600,15 +600,7 @@ export default function Defaulters() {
             onChange={e => setClassFilter(e.target.value)}
             options={classOptions}
             placeholder="All Classes"
-            style={{ flex: '1 1 180px', minWidth: 160 }}
-          />
-          <Select
-            value={yearFilter}
-            onChange={() => {}}
-            options={yearOptions}
-            placeholder="All Years"
-            disabled
-            style={{ flex: '1 1 180px', minWidth: 160, whiteSpace: 'nowrap' }}
+            style={{ flex: '1 1 200px', minWidth: 160, maxWidth: 320 }}
           />
           {classFilter && (
             <button className="btn btn-ghost btn-sm" onClick={() => setClassFilter('')}>Clear</button>

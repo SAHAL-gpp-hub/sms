@@ -1144,7 +1144,7 @@ function TeacherAssignmentsTab({ selectedTeacherId = '', onTeacherSelected }) {
                 </select>
               </div>
             </div>
-            <button className="btn btn-primary" onClick={handleAdd} disabled={adding} style={{ width: '100%' }}>
+            <button className="btn btn-primary" onClick={handleAdd} disabled={adding}>
               {adding ? <><span className="spinner" style={{ width: '13px', height: '13px' }} /> Adding…</> : '+ Add Assignment'}
             </button>
           </div>

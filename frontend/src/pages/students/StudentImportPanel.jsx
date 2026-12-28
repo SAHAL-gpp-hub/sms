@@ -314,6 +314,7 @@ export default function StudentImportPanel() {
   }
 
   const isMobile = useIsMobile()
+  const [showImportPanel, setShowImportPanel] = useState(false)
   const [showBatches, setShowBatches] = useState(false)
 
   const skipRate = importSummary.total_rows
@@ -321,18 +322,61 @@ export default function StudentImportPanel() {
     : 0
 
   return (
-    <div style={{ display: 'grid', gap: '18px', marginBottom: '20px' }}>
-      {/* ── Upload Section ──────────────────────────────────────── */}
-      <SectionPanel
-        title="Import old school data"
-        subtitle="Upload CSV or XLSX files, preview validation results, and then import students safely."
-        actions={isMobile ? null : (
-          <>
-            <button className="btn btn-secondary btn-sm" onClick={() => handleDownload('template')}>Template</button>
-            <button className="btn btn-secondary btn-sm" onClick={() => handleDownload('sample')}>Sample</button>
-          </>
-        )}
-      >
+    <div style={{ display: 'grid', gap: '12px', marginBottom: '16px' }}>
+      {/* ── Upload Section (collapsible so Students list stays above the fold) ── */}
+      <section className="section-panel">
+        <button
+          type="button"
+          onClick={() => setShowImportPanel(v => !v)}
+          aria-expanded={showImportPanel}
+          style={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            padding: '11px 16px',
+            border: 'none',
+            borderBottom: showImportPanel ? '1px solid var(--border-subtle)' : 'none',
+            background: 'transparent',
+            cursor: 'pointer',
+            textAlign: 'left',
+            fontFamily: 'inherit',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' }}>
+            <span className="section-title" style={{ margin: 0 }}>Import old school data</span>
+            <span style={{ fontSize: '12px', color: 'var(--text-tertiary)', fontWeight: 500 }}>CSV / XLSX</span>
+          </div>
+          <span style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '5px',
+            fontSize: '12.5px',
+            fontWeight: 700,
+            color: 'var(--brand-700)',
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
+          }}>
+            {showImportPanel ? 'Hide' : 'Import'}
+            <svg
+              width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
+              strokeLinecap="round" strokeLinejoin="round"
+              style={{ transform: showImportPanel ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.18s ease' }}
+            >
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </span>
+        </button>
+        {showImportPanel && (
+        <div className="section-panel-body">
+          {!isMobile && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginBottom: '12px' }}>
+              <button className="btn btn-secondary btn-sm" onClick={() => handleDownload('template')}>Template</button>
+              <button className="btn btn-secondary btn-sm" onClick={() => handleDownload('sample')}>Sample</button>
+            </div>
+          )}
         <div style={{ display: 'grid', gap: '14px' }}>
           {/* Mobile: stacked layout */}
           {isMobile ? (
@@ -654,7 +698,9 @@ export default function StudentImportPanel() {
             </div>
           )}
         </div>
-      </SectionPanel>
+        </div>
+        )}
+      </section>
 
       {/* ── Recent Batches (collapsible to keep Students table visible) ── */}
       <section className="section-panel">

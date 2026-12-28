@@ -23,7 +23,7 @@ function FreqBadge({ freq }) {
 }
 
 export default function FeeStructure() {
-  const { selectedYearId, selectedYear: selectedYearMeta, years, isClosedYear } = useAcademicYear()
+  const { selectedYearId, selectedYear: selectedYearMeta, isClosedYear } = useAcademicYear()
   const [classes, setClasses]           = useState([])
   const [feeHeads, setFeeHeads]         = useState([])
   const [structures, setStructures]     = useState([])
@@ -203,7 +203,6 @@ export default function FeeStructure() {
   const classOptions = Object.values(classGroups)
     .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }))
     .map(c => ({ value: String(c.id), label: `Class ${c.name}` }))
-  const yearOptions  = years.map(y => ({ value: String(y.id), label: y.label + (y.is_current ? ' (Current)' : '') }))
 
   return (
     <div>
@@ -241,15 +240,7 @@ export default function FeeStructure() {
           onChange={e => setSelectedClass(e.target.value)}
           options={classOptions}
           placeholder="Select class…"
-          style={{ flex: 1, minWidth: '160px' }}
-        />
-        <Select
-          value={selectedYear}
-          onChange={e => setSelectedYear(e.target.value)}
-          options={yearOptions}
-          placeholder="Select year…"
-          disabled
-          style={{ flex: 1, minWidth: '150px' }}
+          style={{ flex: 1, minWidth: '180px' }}
         />
       </FilterRow>}
 

@@ -337,7 +337,6 @@ export default function ClassManagement() {
 
               <button
                 className="btn btn-primary"
-                style={{ width: '100%' }}
                 onClick={handleCreate}
                 disabled={creating || !selectedYear || isClosedYear}
               >

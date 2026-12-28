@@ -242,6 +242,7 @@ const RESPONSIVE_CSS = `
     margin-left: auto;
     font-weight: 700;
     color: var(--text-secondary);
+    white-space: nowrap;
   }
   .me-subject-focus .input {
     height: 32px;
@@ -479,7 +480,7 @@ const RESPONSIVE_CSS = `
       align-items: stretch;
     }
     .me-exam-group select { flex: 1; min-width: 0; }
-    .me-exam-group .btn { width: auto; flex-shrink: 0; white-space: nowrap; }
+    .me-exam-group .btn { width: auto; flex-shrink: 0; white-space: nowrap; min-height: 44px; padding: 0 14px; }
 
     .me-newexam-row { flex-direction: column; align-items: stretch; }
     .me-newexam-type, .me-newexam-date { width: 100%; min-width: 0; }
@@ -2156,7 +2157,7 @@ export default function MarksEntry() {
             <EntryStat
               label="Review"
               value={gridData ? `${entryStats.invalid}` : '--'}
-              note={gridData ? `${entryStats.absent} absent, ${entryStats.locked} locked or view-only` : 'Out-of-range marks appear here'}
+              note={gridData ? `${entryStats.absent} absent · ${entryStats.locked} locked` : 'Out-of-range marks'}
             />
           </div>
 
@@ -2346,7 +2347,7 @@ export default function MarksEntry() {
                             {gridData.subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
                           </select>
                         </label>
-                        {subjectFilter === 'all' && <span className="me-info-chip warning me-scroll-hint">Scroll right for all subjects</span>}
+                        {subjectFilter === 'all' && gridData.subjects.length > 4 && <span className="me-info-chip warning me-scroll-hint">Scroll right for all subjects</span>}
                       </div>
                       {isCompactMarksLayout && (
                         <div className="me-mobile-card-list">

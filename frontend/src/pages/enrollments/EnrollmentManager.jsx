@@ -26,10 +26,8 @@ export default function EnrollmentManager() {
   const {
     selectedYearId: selectedYear,
     selectedYear: selectedYearMeta,
-    years,
     isClosedYear,
     loading: yearLoading,
-    setSelectedYearId,
   } = useAcademicYear()
 
   const [classes, setClasses] = useState([])
@@ -128,7 +126,6 @@ export default function EnrollmentManager() {
   const classOptions = classes
     .filter(c => !selectedYear || String(c.academic_year_id) === String(selectedYear))
     .map(c => ({ value: String(c.id), label: `Class ${c.name} — ${c.division}` }))
-  const yearOptions = years.map(y => ({ value: String(y.id), label: y.label + (y.is_current ? ' (Current)' : '') }))
   const studentOptions = students.map(s => ({ value: String(s.id), label: `${s.name_en} (${s.student_id})` }))
 
   return (
@@ -146,23 +143,12 @@ export default function EnrollmentManager() {
 
       <FilterRow>
         <Select
-          label="Academic Year"
-          value={selectedYear}
-          onChange={e => {
-            setSelectedYearId(e.target.value)
-            setSelectedClass('')
-          }}
-          options={yearOptions}
-          placeholder="Select year"
-          style={{ minWidth: '180px', flex: '1 1 180px' }}
-        />
-        <Select
           label="Class"
           value={selectedClass}
           onChange={e => setSelectedClass(e.target.value)}
           options={classOptions}
           placeholder="All classes"
-          style={{ minWidth: '180px', flex: '1 1 180px' }}
+          style={{ minWidth: '160px', flex: '1 1 180px' }}
         />
         <Select
           label="Student History"
@@ -170,7 +156,7 @@ export default function EnrollmentManager() {
           onChange={e => setSelectedStudent(e.target.value)}
           options={studentOptions}
           placeholder="Select student"
-          style={{ minWidth: '220px', flex: '1 1 220px' }}
+          style={{ minWidth: '180px', flex: '1 1 220px' }}
         />
       </FilterRow>
 
