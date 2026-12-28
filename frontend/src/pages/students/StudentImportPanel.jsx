@@ -314,6 +314,7 @@ export default function StudentImportPanel() {
   }
 
   const isMobile = useIsMobile()
+  const [showBatches, setShowBatches] = useState(false)
 
   const skipRate = importSummary.total_rows
     ? Math.round(((importSummary.skipped_rows || 0) / importSummary.total_rows) * 100)
@@ -496,7 +497,7 @@ export default function StudentImportPanel() {
 
           {!isMobile && (
             <div style={{ fontSize: '12px', color: 'var(--text-tertiary)' }}>
-              Required fields: name, DOB, gender, class, father name, contact, admission date. Existing student_id/gr_number values are skipped to prevent duplicates.
+              Required fields: name, DOB, gender, class, father name, admission date. Contact is optional. Numeric GR numbers are auto-prefixed (PP- / PR- / SEC-).
             </div>
           )}
 
@@ -655,8 +656,65 @@ export default function StudentImportPanel() {
         </div>
       </SectionPanel>
 
-      {/* ── Recent Batches ─────────────────────────────────────── */}
-      <SectionPanel title="Recent import verification" subtitle="Review batch results and roll back imported students if needed.">
+      {/* ── Recent Batches (collapsible to keep Students table visible) ── */}
+      <section className="section-panel">
+        <button
+          type="button"
+          onClick={() => setShowBatches(v => !v)}
+          aria-expanded={showBatches}
+          style={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            padding: '12px 18px',
+            border: 'none',
+            borderBottom: showBatches ? '1px solid var(--border-subtle)' : 'none',
+            background: 'transparent',
+            cursor: 'pointer',
+            textAlign: 'left',
+            fontFamily: 'inherit',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flexWrap: 'wrap' }}>
+            <span className="section-title" style={{ margin: 0 }}>Recent import verification</span>
+            <span style={{
+              fontSize: '12px',
+              fontWeight: 600,
+              color: 'var(--text-secondary)',
+              background: 'var(--surface-1)',
+              border: '1px solid var(--border-default)',
+              borderRadius: '999px',
+              padding: '2px 10px',
+              whiteSpace: 'nowrap',
+            }}>
+              {importSummary.total_batches || 0} batches · {importSummary.imported_rows || 0} imported
+            </span>
+          </div>
+          <span style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '5px',
+            fontSize: '12.5px',
+            fontWeight: 700,
+            color: 'var(--brand-700)',
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
+          }}>
+            {showBatches ? 'Hide' : 'Show'}
+            <svg
+              width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
+              strokeLinecap="round" strokeLinejoin="round"
+              style={{ transform: showBatches ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.18s ease' }}
+            >
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </span>
+        </button>
+        {showBatches && (
+        <div className="section-panel-body">
         <div style={{ display: 'grid', gap: '14px' }}>
           <div style={kpiGridStyle(isMobile)}>
             <KpiCard
@@ -797,7 +855,9 @@ export default function StudentImportPanel() {
             </div>
           )}
         </div>
-      </SectionPanel>
+        </div>
+        )}
+      </section>
 
       <ConfirmModal
         open={!!rollbackTarget}
