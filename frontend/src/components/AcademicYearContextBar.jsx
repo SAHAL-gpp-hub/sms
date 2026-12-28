@@ -17,11 +17,10 @@ export default function AcademicYearContextBar() {
   const label = selectedYear?.label || (loading ? 'Loading year...' : 'No active year')
 
   return (
-    <div style={{
+    <div className="ay-context-bar" style={{
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'space-between',
-      flexWrap: 'wrap',
       gap: '10px',
       padding: '10px 18px',
       borderBottom: '1px solid var(--border)',

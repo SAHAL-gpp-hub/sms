@@ -438,7 +438,7 @@ export default function StudentForm() {
           </select>
         </Field>
         <Field label="GR Number" hint="General Register number">
-          <input className="input" value={form.gr_number} onChange={setField('gr_number')} placeholder="e.g. GR2025001" />
+          <input className="input" value={form.gr_number} onChange={setField('gr_number')} placeholder="e.g. PP-105, PR-105, SEC-105" />
         </Field>
         <Field label="Roll Number" error={errors.roll_number}>
           <input type="number" className={`input${errors.roll_number ? ' error' : ''}`} value={form.roll_number} onChange={setField('roll_number')} placeholder="e.g. 15" min="1" inputMode="numeric" />

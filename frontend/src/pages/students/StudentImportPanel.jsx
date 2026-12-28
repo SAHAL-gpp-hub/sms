@@ -401,7 +401,7 @@ export default function StudentImportPanel() {
               </div>
 
               <div style={{ fontSize: '12px', color: 'var(--text-tertiary)', lineHeight: 1.5, padding: '10px 12px', background: 'var(--surface-1)', borderRadius: 10 }}>
-                <strong>Required:</strong> name, DOB, gender, class, father name, contact, admission date. Duplicate student_id/gr_number are skipped.
+                <strong>Required:</strong> name, DOB, gender, class, father name, admission date. Contact is optional. Numeric GR numbers are auto-prefixed (PP- / PR- / SEC-).
               </div>
             </>
           ) : (

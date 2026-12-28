@@ -339,6 +339,18 @@ div:has(> table.data-table)::-webkit-scrollbar-thumb {
 
 /* ── Form grid responsive ────────────────────────────────────────────── */
 
+@media (max-width: 640px) {
+    .ay-context-bar {
+        padding: 8px 12px !important;
+    }
+    .ay-context-bar select.input {
+        min-height: 36px;
+        font-size: 13px;
+        min-width: 140px !important;
+        padding: 6px 28px 6px 10px;
+    }
+}
+
 @media (max-width: 480px) {
     .form-grid {
         grid-template-columns: 1fr !important;

@@ -85,9 +85,9 @@ function AttendanceSummaryBar({ statuses }) {
   return (
     <div style={{
       display: 'grid',
-      gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
+      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
       gap: '8px',
-      marginBottom: '14px',
+      marginBottom: '12px',
     }}>
       {[
         { label: 'Present', count: present, color: '#16a34a', bg: '#f0fdf4', border: '#bbf7d0' },

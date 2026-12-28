@@ -1374,14 +1374,16 @@ textarea {
     .dashboard-hero-main,
     .dashboard-hero-side,
     .section-panel-body {
-        padding: 16px;
+        padding: 12px;
     }
     .metric-grid,
     .action-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
     }
     .metric-card {
-        min-height: 112px;
+        min-height: 86px;
+        padding: 12px;
     }
     .data-toolbar-inner,
     .filter-row-inner {

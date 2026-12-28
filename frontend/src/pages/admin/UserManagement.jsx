@@ -679,9 +679,16 @@ function UsersTab() {
 
   return (
     <div>
-      {!loading && totalUsersCount > 0 && (
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
-          {Object.entries(ROLE_META).map(([role, meta]) => (
+      <div style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '10px',
+        marginBottom: '14px',
+      }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          {!loading && totalUsersCount > 0 && Object.entries(ROLE_META).map(([role, meta]) => (
             roleCounts[role] ? (
               <div key={role} style={{
                 display: 'flex', alignItems: 'center', gap: '6px',
@@ -695,7 +702,34 @@ function UsersTab() {
             ) : null
           ))}
         </div>
-      )}
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ whiteSpace: 'nowrap' }}
+            onClick={() => setSendRegLinkOpen(true)}
+          >
+            <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+            </svg>
+            Send Registration Link
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ whiteSpace: 'nowrap' }}
+            onClick={() => setSecondaryAdminOpen(true)}
+          >
+            Add Secondary Admin
+          </button>
+          <Link to="/admin/users/new" className="btn btn-primary btn-sm" style={{ textDecoration: 'none', whiteSpace: 'nowrap' }}>
+            <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
+            </svg>
+            Add User
+          </Link>
+        </div>
+      </div>
 
       <FilterRow>
         <SearchInput value={search} onChange={handleSearchChange} placeholder="Search name or email…" style={{ flex: 1, minWidth: '180px' }} />
@@ -744,31 +778,6 @@ function UsersTab() {
         {(search || roleFilter) && (
           <button className="btn btn-ghost btn-sm" onClick={clearFilters}>Clear</button>
         )}
-        <button
-          type="button"
-          className="btn btn-secondary"
-          style={{ whiteSpace: 'nowrap' }}
-          onClick={() => setSendRegLinkOpen(true)}
-        >
-          <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-          </svg>
-          Send Registration Link
-        </button>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          style={{ whiteSpace: 'nowrap' }}
-          onClick={() => setSecondaryAdminOpen(true)}
-        >
-          Add Secondary Admin
-        </button>
-        <Link to="/admin/users/new" className="btn btn-primary" style={{ textDecoration: 'none', whiteSpace: 'nowrap' }}>
-          <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
-          </svg>
-          Add User
-        </Link>
       </FilterRow>
 
       <div className="card">
