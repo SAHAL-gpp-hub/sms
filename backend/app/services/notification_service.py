@@ -584,6 +584,11 @@ def enqueue_payment_confirmation(
     except Exception as exc:
         raise RuntimeError(f"Could not create receipt link: {exc}") from exc
 
+    phone = student.guardian_phone or student.contact
+    if not phone:
+        logger.info("Skipping payment confirmation for student_id=%s (no contact phone)", student.id)
+        return None
+
     # Use receipt_number as the idempotency key so the whole payment session
     # (all fee-head rows sharing the same receipt) only triggers ONE notification.
     return enqueue_document_notification(
@@ -591,7 +596,7 @@ def enqueue_payment_confirmation(
         student_id=student.id,
         notification_type="payment_confirmed",
         channel="whatsapp",
-        phone=student.guardian_phone or student.contact,
+        phone=phone,
         idempotency_key=f"payment_receipt:{payment.receipt_number}:whatsapp",
         document_link=receipt_link,
         filename=f"{payment.receipt_number}.pdf",
@@ -650,12 +655,15 @@ def enqueue_fee_due_reminders(db: Session, academic_year_id: int | None = None, 
             "school fees",
             "this week",
         ]
+        phone = student.guardian_phone or student.contact
+        if not phone:
+            continue
         enqueue_template_notification(
             db,
             student_id=student.id,
             notification_type="fee_due",
             channel="whatsapp",
-            phone=student.guardian_phone or student.contact,
+            phone=phone,
             template_name="fee_due_reminder",
             params=params,
             idempotency_key=f"fee_due:{week_key}:{student.id}:whatsapp",
@@ -718,12 +726,15 @@ def enqueue_low_attendance_alerts(db: Session, year: int | None = None, month: i
                 f"{percentage:.1f}",
                 month_label,
             ]
+            phone = student.guardian_phone or student.contact
+            if not phone:
+                continue
             enqueue_template_notification(
                 db,
                 student_id=student.id,
                 notification_type="low_attendance",
                 channel="whatsapp",
-                phone=student.guardian_phone or student.contact,
+                phone=phone,
                 template_name="low_attendance_alert",
                 params=params,
                 idempotency_key=f"low_attendance:{year}-{month:02d}:{student.id}:whatsapp",

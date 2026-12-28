@@ -40,7 +40,6 @@ REQUIRED_COLUMNS = {
     'gender',
     'class_name',
     'father_name',
-    'contact',
     'admission_date',
 }
 
@@ -81,7 +80,7 @@ TEMPLATE_COLUMNS: list[tuple[str, str, str, str, bool]] = [
     ('division',            'Division',              'A',                   'A, B, C … (default A)',            False),
     ('father_name',         'Father Name',           'Rakesh Patel',        'Father or primary guardian name',  True),
     ('mother_name',         'Mother Name',           'Pooja Patel',         '',                                 False),
-    ('contact',             'Contact Number',        '9876543210',          '10-digit mobile number',           True),
+    ('contact',             'Contact Number',        '9876543210',          'Optional — 10-digit mobile number', False),
     ('student_phone',       'Student Phone',         '9876543210',          'Defaults to Contact if blank',     False),
     ('guardian_email',      'Guardian Email',        'rakesh@example.com',  '',                                 False),
     ('guardian_phone',      'Guardian Phone',        '9876543210',          'Defaults to Contact if blank',     False),
@@ -502,7 +501,7 @@ def _build_preview(
             except ValueError as exc:
                 issues.append(str(exc))
 
-        contact = ''.join(ch for ch in raw_row.get('contact', '').strip() if ch.isdigit())
+        contact = ''.join(ch for ch in raw_row.get('contact', '').strip() if ch.isdigit()) or None
         normalized.update({
             'name_en':          raw_row.get('name_en', '').strip(),
             'name_gu':          raw_row.get('name_gu', '').strip(),
@@ -527,7 +526,7 @@ def _build_preview(
             if not normalized.get('guardian_phone'):
                 normalized['guardian_phone'] = contact
 
-        for field in ('name_en', 'name_gu', 'father_name', 'contact'):
+        for field in ('name_en', 'name_gu', 'father_name'):
             if not normalized.get(field):
                 issues.append(f'{field} is required')
 

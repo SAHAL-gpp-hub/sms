@@ -31,7 +31,7 @@ class StudentCreate(BaseModel):
     gr_number:        Optional[str]  = None
     father_name:      str
     mother_name:      Optional[str]  = None
-    contact:          str
+    contact:          Optional[str] = None
     student_phone:    Optional[str]  = None
     guardian_email:   Optional[EmailStr] = None
     guardian_phone:   Optional[str]  = None
@@ -47,7 +47,12 @@ class StudentCreate(BaseModel):
     @field_validator("contact")
     @classmethod
     def validate_contact(cls, v):
-        if not v.isdigit() or len(v) != 10:
+        if v is None:
+            return None
+        v = "".join(ch for ch in str(v).strip() if ch.isdigit())
+        if v == "":
+            return None
+        if len(v) != 10:
             raise ValueError("Contact must be a 10-digit number")
         if v.startswith("0"):
             raise ValueError("Contact number must not start with 0")
@@ -128,11 +133,15 @@ class StudentUpdate(BaseModel):
     @field_validator("contact")
     @classmethod
     def validate_contact(cls, v):
-        if v is not None:
-            if not v.isdigit() or len(v) != 10:
-                raise ValueError("Contact must be a 10-digit number")
-            if v.startswith("0"):
-                raise ValueError("Contact number must not start with 0")
+        if v is None:
+            return None
+        v = "".join(ch for ch in str(v).strip() if ch.isdigit())
+        if v == "":
+            return None
+        if len(v) != 10:
+            raise ValueError("Contact must be a 10-digit number")
+        if v.startswith("0"):
+            raise ValueError("Contact number must not start with 0")
         return v
 
     @field_validator("guardian_email")
@@ -194,7 +203,7 @@ class StudentOut(BaseModel):
     gr_number:        Optional[str]
     father_name:      str
     mother_name:      Optional[str]
-    contact:          str
+    contact:          Optional[str] = None
     student_phone:    Optional[str]
     guardian_email:   Optional[str]
     guardian_phone:   Optional[str]

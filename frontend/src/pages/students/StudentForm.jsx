@@ -229,8 +229,8 @@ export default function StudentForm() {
     if (!form.class_id)             e.class_id      = 'Please select a class'
     if (!form.academic_year_id)     e.academic_year_id = 'Please select an academic year'
     if (!form.admission_date)       e.admission_date = 'Admission date is required'
-    if (!form.contact || !/^\d{10}$/.test(form.contact)) e.contact = 'Must be exactly 10 digits'
-    else if (form.contact.startsWith('0')) e.contact = 'Cannot start with 0'
+    if (form.contact && !/^\d{10}$/.test(form.contact)) e.contact = 'Must be exactly 10 digits'
+    else if (form.contact && form.contact.startsWith('0')) e.contact = 'Cannot start with 0'
     if (form.guardian_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.guardian_email)) e.guardian_email = 'Enter a valid email'
     if (isEdit && form.student_phone && !/^\d{10}$/.test(form.student_phone)) e.student_phone = 'Must be exactly 10 digits'
     if (isEdit && form.guardian_phone && !/^\d{10}$/.test(form.guardian_phone)) e.guardian_phone = 'Must be exactly 10 digits'
@@ -251,13 +251,14 @@ export default function StudentForm() {
         academic_year_id: parseInt(form.academic_year_id),
         roll_number: form.roll_number ? parseInt(form.roll_number) : null,
         aadhar_last4: form.aadhar_last4 || null,
+        contact: form.contact || null,
         student_phone: isEdit
           ? ((useContactForStudentWhatsApp ? form.contact : form.student_phone) || null)
-          : form.contact,
+          : (form.contact || null),
         guardian_email: form.guardian_email.trim().toLowerCase() || null,
         guardian_phone: isEdit
           ? ((useContactForGuardianWhatsApp ? form.contact : form.guardian_phone) || null)
-          : form.contact,
+          : (form.contact || null),
         previous_school: form.previous_school || null,
         reason_for_leaving: form.reason_for_leaving || null,
       }
@@ -512,7 +513,7 @@ export default function StudentForm() {
         <Field label="Mother's Name">
           <input className="input" value={form.mother_name} onChange={setField('mother_name')} placeholder="Mother's full name" />
         </Field>
-        <Field label="Contact Number" required error={errors.contact} hint="10-digit mobile, no leading 0">
+        <Field label="Contact Number" error={errors.contact} hint="Optional — 10-digit mobile, no leading 0">
           <input
             className={`input${errors.contact ? ' error' : ''}`}
             value={form.contact}

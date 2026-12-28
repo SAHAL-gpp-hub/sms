@@ -270,7 +270,7 @@ class Student(Base):
     roll_number      = Column(Integer, nullable=True)   # legacy; use enrollment.roll_number
     father_name      = Column(String(100), nullable=False)
     mother_name      = Column(String(100), nullable=True)
-    contact          = Column(String(20), nullable=False)
+    contact          = Column(String(20), nullable=True)
     student_phone    = Column(String(20), nullable=True)
     guardian_email   = Column(String(100), nullable=True, index=True)
     guardian_phone   = Column(String(20), nullable=True)
