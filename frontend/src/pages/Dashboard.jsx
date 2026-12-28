@@ -14,9 +14,9 @@ import TodayAttendanceSummary from '../components/TodayAttendanceSummary'
 // weekly attendance chart below uses recharts.
 
 
-// Academic order: Nursery → LKG → UKG → Class 1 → Class 2 ... → Class 10
+// Academic order: Nursery → LKG → Balvatika → Class 1 → Class 2 ... → Class 10
 const ACADEMIC_ORDER = [
-  'nursery', 'lkg', 'ukg',
+  'nursery', 'lkg', 'balvatika',
   '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'
 ];
 
@@ -824,7 +824,7 @@ export default function Dashboard() {
       const low = n.toLowerCase()
       if (low === 'nursery') return 'Nursery'
       if (low === 'lkg') return 'LKG'
-      if (low === 'ukg') return 'UKG'
+      if (low === 'balvatika') return 'Balvatika'
       return n
     })
     return sortClasses(names, c => c)

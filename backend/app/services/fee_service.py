@@ -52,13 +52,13 @@ ACTIVE_ENROLLMENT_STATUSES = (
 
 # Canonical academic ordering for the defaulter report (Nursery → Std 10).
 # Lower index = earlier grade. Unknown names sort last.
-_ACADEMIC_ORDER = ["nursery", "lkg", "ukg"] + [str(i) for i in range(1, 11)]
+_ACADEMIC_ORDER = ["nursery", "lkg", "balvatika"] + [str(i) for i in range(1, 11)]
 
 
 def _class_sort_key(class_name: str):
     """Sort key that follows the school's grade ladder instead of alphabetical.
 
-    'Nursery' < 'LKG' < 'UKG' < '1' < '2' < ... < '10', and any value not on
+    'Nursery' < 'LKG' < 'Balvatika' < '1' < '2' < ... < '10', and any value not on
     the ladder (divisions like '7-A'/'7-B' are normalized to '7') sorts after
     all known grades but still in a stable, readable order.
     """

@@ -44,7 +44,7 @@ def seed_data(
             db.commit()
             db.refresh(year)
 
-    class_names = ["Nursery", "LKG", "UKG", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
+    class_names = ["Nursery", "LKG", "Balvatika", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
     for name in class_names:
         existing = db.query(Class).filter_by(name=name, academic_year_id=year.id).first()
         if not existing:

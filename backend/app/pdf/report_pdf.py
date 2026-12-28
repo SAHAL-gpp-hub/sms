@@ -99,8 +99,10 @@ def _humanize_class(name: str) -> str:
     low = str(name).strip().lower()
     if low == "nursery":
         return "Nursery"
-    if low in ("lkg", "ukg"):
-        return low.upper()
+    if low == "lkg":
+        return "LKG"
+    if low == "balvatika":
+        return "Balvatika"
     try:
         int(low)
         return f"Class {low}"

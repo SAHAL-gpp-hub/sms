@@ -282,7 +282,7 @@ class TestAcademicYearLifecycle:
         assert "1" in class_names
         assert "10" in class_names
         assert "Nursery" in class_names
-        assert len(classes) >= 13   # Nursery LKG UKG 1-10
+        assert len(classes) >= 13   # Nursery LKG Balvatika 1-10
 
 
 # ═════════════════════════════════════════════════════════════════════════════

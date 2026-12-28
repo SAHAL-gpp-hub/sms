@@ -220,7 +220,7 @@ const normalizeClassDisplayName = (name) => {
   return match ? match[2].trim() : raw
 }
 const sortClassGroups = (a, b) => {
-  const order = ['Nursery', 'LKG', 'UKG', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
+  const order = ['Nursery', 'LKG', 'Balvatika', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
   const ai = order.indexOf(a.name)
   const bi = order.indexOf(b.name)
   if (ai !== -1 || bi !== -1) return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi)

@@ -16,14 +16,14 @@ import { useAcademicYear } from '../../contexts/academicYearContext'
 // ─────────────────────────────────────────────────────────────────────────────
 
 const STANDARD_NAMES = [
-  'Nursery', 'LKG', 'UKG',
+  'Nursery', 'LKG', 'Balvatika',
   '1', '2', '3', '4', '5', '6', '7', '8', '9', '10',
 ]
 
 const DIVISIONS = ['A', 'B', 'C', 'D', 'E']
 
 const CLASS_ORDER_MAP = Object.fromEntries(
-  ['Nursery', 'LKG', 'UKG', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
+  ['Nursery', 'LKG', 'Balvatika', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
     .map((n, i) => [n, i])
 )
 

@@ -113,7 +113,7 @@ def seed_data():
 
         # ── 2. Classes ────────────────────────────────────────────────────
         print("📚 Creating classes...")
-        class_names = ["Nursery", "LKG", "UKG"] + [f"Grade {i}" for i in range(1, 11)]
+        class_names = ["Nursery", "LKG", "Balvatika"] + [f"Grade {i}" for i in range(1, 11)]
         divisions = ["A", "B"]
 
         existing_classes = session.execute(text("SELECT COUNT(*) FROM classes")).scalar()

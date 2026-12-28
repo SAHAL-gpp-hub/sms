@@ -41,7 +41,7 @@ from app.models.base_models import (
 )
 
 # Same order used by Dashboard.jsx's ACADEMIC_ORDER
-ACADEMIC_ORDER = ["nursery", "lkg", "ukg"] + [str(i) for i in range(1, 11)]
+ACADEMIC_ORDER = ["nursery", "lkg", "balvatika"] + [str(i) for i in range(1, 11)]
 
 ACTIVE_ENROLLMENT_STATUSES = (
     EnrollmentStatusEnum.active,
@@ -65,8 +65,10 @@ def _humanize(name: str) -> str:
     low = name.strip().lower()
     if low == "nursery":
         return "Nursery"
-    if low in ("lkg", "ukg"):
-        return low.upper()
+    if low == "lkg":
+        return "LKG"
+    if low == "balvatika":
+        return "Balvatika"
     try:
         int(name.strip())
         return f"Class {name.strip()}"

@@ -33,7 +33,7 @@ function classDisplayName(name) {
   const l = name?.toLowerCase()
   if (l === 'nursery') return 'Nursery'
   if (l === 'lkg')     return 'LKG'
-  if (l === 'ukg')     return 'UKG'
+  if (l === 'balvatika') return 'Balvatika'
   return `Class ${name}`
 }
 
