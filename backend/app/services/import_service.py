@@ -71,7 +71,7 @@ HEADER_ALIASES = {
 # ---------------------------------------------------------------------------
 TEMPLATE_COLUMNS: list[tuple[str, str, str, str, bool]] = [
     # csv_key               human_label            example_value          notes                               required
-    ('gr_number',           'GR Number',            'GR2024001',           'Leave blank to auto-generate',     False),
+    ('gr_number',           'GR Number',            '105',                 'Blank=auto; numeric auto-prefixed PP-/PR-/SEC-', False),
     ('name_en',             'Name (English)',        'Aarav Patel',         'Full name in English',             True),
     ('name_gu',             'Name (Gujarati)',       'આરવ પટેલ',            'Full name in Gujarati',            True),
     ('dob',                 'Date of Birth',         '2013-05-12',          'YYYY-MM-DD  e.g. 2013-05-12',      True),
@@ -92,6 +92,35 @@ TEMPLATE_COLUMNS: list[tuple[str, str, str, str, bool]] = [
     ('roll_number',         'Roll Number',           '1',                   'Positive whole number',            False),
     ('previous_school',     'Previous School',       'Iqra Primary School', '',                                 False),
 ]
+
+_PRE_PRIMARY_CLASSES = {'nursery', 'lkg'}
+_PRIMARY_CLASSES = {'balvatika', '1', '2', '3', '4', '5', '6', '7', '8'}
+_SECONDARY_CLASSES = {'9', '10'}
+
+
+def _section_prefix_for_class(class_name: str) -> str | None:
+    low = normalize_class_name(class_name).lower() if class_name else ''
+    if low in _PRE_PRIMARY_CLASSES:
+        return 'PP-'
+    if low in _PRIMARY_CLASSES:
+        return 'PR-'
+    if low in _SECONDARY_CLASSES:
+        return 'SEC-'
+    return None
+
+
+def _normalize_gr_number(raw_gr: str | None, class_name: str) -> str | None:
+    gr = (raw_gr or '').strip()
+    if not gr:
+        return None
+    # Only auto-prefix plain numeric GR numbers (e.g. "105" -> "PP-105").
+    # Values that already carry a prefix (e.g. "PP-105", "GR2024001") are preserved.
+    if gr.isdigit():
+        prefix = _section_prefix_for_class(class_name)
+        if prefix:
+            return f'{prefix}{gr}'
+    return gr
+
 
 _CSV_KEYS = [col[0] for col in TEMPLATE_COLUMNS]
 _EXAMPLES = [col[2] for col in TEMPLATE_COLUMNS]
@@ -431,7 +460,14 @@ def _build_preview(
     class_lookup  = _build_class_lookup(db)
 
     incoming_student_ids = [r.get('student_id', '').strip() for r in rows if r.get('student_id', '').strip()]
-    incoming_gr_numbers  = [r.get('gr_number', '').strip()  for r in rows if r.get('gr_number', '').strip()]
+    normalized_row_grs = [
+        _normalize_gr_number(
+            r.get('gr_number'),
+            normalize_class_name(r.get('class_name', '').strip()) if r.get('class_name') else '',
+        )
+        for r in rows
+    ]
+    incoming_gr_numbers  = [gr for gr in normalized_row_grs if gr]
 
     existing_student_ids = (
         {v for v, in db.query(Student.student_id).filter(Student.student_id.in_(incoming_student_ids)).all()}
@@ -448,13 +484,12 @@ def _build_preview(
     preview_rows: list[RowContext] = []
     missing_class_refs: set[tuple[str, str, str]] = set()
 
-    for index, raw_row in enumerate(rows, start=2):
+    for index, (raw_row, gr_number) in enumerate(zip(rows, normalized_row_grs), start=2):
         issues:   list[str] = []
         warnings: list[str] = []
         normalized: dict[str, Any] = {}
 
         student_id    = raw_row.get('student_id', '').strip() or None
-        gr_number     = raw_row.get('gr_number', '').strip() or None
         class_name    = normalize_class_name(raw_row.get('class_name', '').strip()) if raw_row.get('class_name') else ''
         division      = (raw_row.get('division') or 'A').strip().upper() or 'A'
         year_label    = (raw_row.get('academic_year_label') or '').strip()

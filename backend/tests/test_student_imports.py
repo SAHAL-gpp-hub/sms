@@ -252,3 +252,43 @@ def test_rollback_marks_imported_students_left(client, auth_headers):
     rolled_back_student = db.query(Student).filter_by(student_id='NEW-2024-010').first()
     assert rolled_back_student.status == StudentStatusEnum.Left
     db.close()
+
+
+def test_gr_number_auto_prefixed_by_section_boundary(client, auth_headers):
+    from app.services.import_service import _normalize_gr_number
+
+    assert _normalize_gr_number('105', 'Nursery') == 'PP-105'
+    assert _normalize_gr_number('105', 'LKG') == 'PP-105'
+    assert _normalize_gr_number('105', 'Balvatika') == 'PR-105'
+    assert _normalize_gr_number('105', '1') == 'PR-105'
+    assert _normalize_gr_number('105', '8') == 'PR-105'
+    assert _normalize_gr_number('105', '9') == 'SEC-105'
+    assert _normalize_gr_number('105', '10') == 'SEC-105'
+    assert _normalize_gr_number('PP-105', 'LKG') == 'PP-105'
+    assert _normalize_gr_number('GR2024001', '7') == 'GR2024001'
+    assert _normalize_gr_number('', '7') is None
+
+    csv_content = '\n'.join([
+        'gr_number,name_en,name_gu,dob,gender,class_name,division,father_name,contact,admission_date,academic_year_label',
+        '105,Kid LKG,કિડ એલકેજી,2020-05-01,M,LKG,A,Parent One,,2026-06-01,2025-26',
+        '105,Kid Balvatika,કિડ બાલવાટિકા,2019-05-01,F,Balvatika,A,Parent Two,,2026-06-01,2025-26',
+        '105,Kid Nine,કિડ નાઈન,2011-05-01,M,9,A,Parent Three,,2026-06-01,2025-26',
+        '200,Dup Primary A,ડુપ એ,2019-05-01,M,Balvatika,A,Parent Four,,2026-06-01,2025-26',
+        '200,Dup Primary B,ડુપ બી,2012-05-01,F,8,A,Parent Five,,2026-06-01,2025-26',
+    ]).encode('utf-8')
+
+    res = client.post(
+        '/api/v1/imports/students/preview?create_missing_classes=true',
+        headers=auth_headers,
+        files={'file': ('sections.csv', csv_content, 'text/csv')},
+    )
+    assert res.status_code == 200
+    rows = {r['name_en']: r for r in res.json()['rows']}
+    assert rows['Kid LKG']['gr_number'] == 'PP-105'
+    assert rows['Kid Balvatika']['gr_number'] == 'PR-105'
+    assert rows['Kid Nine']['gr_number'] == 'SEC-105'
+    for name in ('Kid LKG', 'Kid Balvatika', 'Kid Nine'):
+        assert not any('gr_number' in issue for issue in rows[name]['issues'])
+    for name in ('Dup Primary A', 'Dup Primary B'):
+        assert rows[name]['gr_number'] == 'PR-200'
+        assert any('Duplicate gr_number' in issue for issue in rows[name]['issues'])
