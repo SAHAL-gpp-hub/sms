@@ -138,7 +138,7 @@ export default function HomeworkList() {
         title="Homework Management"
         subtitle="Assign, track, and manage homework across your assigned classes"
         actions={
-          <Link to="/homework/new" className="btn btn-primary btn-md" style={{ borderRadius: '10px', display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '9px 18px', fontWeight: 600 }}>
+          <Link to="/homework/new" className="btn btn-primary" style={{ borderRadius: '10px', display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '9px 18px', fontWeight: 600 }}>
             <span>+</span> Create Homework
           </Link>
         }
@@ -149,7 +149,7 @@ export default function HomeworkList() {
         className="kpi-grid"
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
           gap: '14px',
           marginBottom: '24px',
         }}
@@ -385,7 +385,7 @@ export default function HomeworkList() {
                       </Link>
                     </div>
                     <StatusBadge status={item.status === 'published' ? 'success' : 'neutral'}>
-                      {item.status}
+                      {item.status ? item.status.charAt(0).toUpperCase() + item.status.slice(1) : 'Draft'}
                     </StatusBadge>
                   </div>
 

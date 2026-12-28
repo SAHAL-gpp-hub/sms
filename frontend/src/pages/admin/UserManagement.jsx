@@ -1,7 +1,7 @@
 // frontend/src/pages/admin/UserManagement.jsx — Full rebuild
 // Tabs: Users list | Teacher Assignments | Portal Linking
 import { useEffect, useState, useCallback, useMemo } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { adminAPI, setupAPI, studentAPI, extractError, marksAPI } from '../../services/api'
 import {
@@ -1005,6 +1005,7 @@ function TeacherAssignmentsTab({ selectedTeacherId = '', onTeacherSelected }) {
   const [assignments, setAssignments]   = useState([])
   const [classes, setClasses]           = useState([])
   const [subjects, setSubjects]         = useState([])
+  const [subjectsById, setSubjectsById] = useState({})
   const [loading, setLoading]           = useState(false)
   const [adding, setAdding]             = useState(false)
   const [removing, setRemoving]         = useState(null)
@@ -1034,11 +1035,35 @@ function TeacherAssignmentsTab({ selectedTeacherId = '', onTeacherSelected }) {
 
   useEffect(() => {
     if (form.class_id) {
-      marksAPI.getSubjects(form.class_id).then(r => setSubjects(r.data || []))
+      marksAPI.getSubjects(form.class_id).then(r => {
+        const list = r.data || []
+        setSubjects(list)
+        setSubjectsById(prev => {
+          const next = { ...prev }
+          list.forEach(s => { next[s.id] = s.name })
+          return next
+        })
+      })
     } else {
       setSubjects([])
     }
   }, [form.class_id])
+
+  useEffect(() => {
+    const classIds = [...new Set(assignments.filter(a => a.subject_id).map(a => a.class_id))]
+    if (classIds.length === 0) return
+    let active = true
+    Promise.all(classIds.map(cid => marksAPI.getSubjects(cid).then(r => r.data || []).catch(() => [])))
+      .then(results => {
+        if (!active) return
+        setSubjectsById(prev => {
+          const next = { ...prev }
+          results.flat().forEach(s => { if (s?.id && s?.name) next[s.id] = s.name })
+          return next
+        })
+      })
+    return () => { active = false }
+  }, [assignments])
 
   useEffect(() => {
     if (!selectedTeacher) { setAssignments([]); return }
@@ -1182,7 +1207,7 @@ function TeacherAssignmentsTab({ selectedTeacherId = '', onTeacherSelected }) {
                           <td style={{ fontWeight: 600 }}>{resolveClassName(a.class_id)}</td>
                           <td style={{ color: 'var(--text-secondary)', fontSize: '13px' }}>
                             {a.subject_id
-                              ? subjects.find(s => s.id === a.subject_id)?.name || `Subject #${a.subject_id}`
+                              ? subjectsById[a.subject_id] || subjects.find(s => s.id === a.subject_id)?.name || `Subject #${a.subject_id}`
                               : <span style={{ color: 'var(--text-tertiary)', fontStyle: 'italic' }}>All subjects (class teacher)</span>
                             }
                           </td>
@@ -1620,7 +1645,7 @@ function PortalLinkingTab() {
                 {(bulkResult.skippedNoEmail || 0) > 0 && (
                   <div style={{ color: 'var(--warning-600)' }}>
                     {bulkResult.skippedNoEmail} account(s) skipped because email is missing.{' '}
-                    <a href="/students" style={{ color: 'var(--brand-600)', fontWeight: 800 }}>Update student emails</a>
+                    <Link to="/students" style={{ color: 'var(--brand-600)', fontWeight: 800 }}>Update student emails</Link>
                   </div>
                 )}
                 {bulkResult.errors?.length > 0 && (
@@ -1996,7 +2021,7 @@ function TeacherRegistrationTab({ onOpenAssignments }) {
           </div>
         </form>
 
-        <div className="card" style={{ padding: 18 }}>
+        <div className="card" style={{ padding: 18, minWidth: 0 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 14 }}>
             <div>
               <div style={{ fontSize: 13, fontWeight: 900, color: 'var(--text-primary)' }}>Teacher Accounts</div>
@@ -2115,8 +2140,15 @@ const TAB_ICONS = {
 }
 
 export default function UserManagement() {
-  const [tab, setTab] = useState('register')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const validTabs = useMemo(() => new Set(['register', 'users', 'assignments', 'portal', 'corrections']), [])
+  const requestedTab = searchParams.get('tab')
+  const tab = validTabs.has(requestedTab) ? requestedTab : 'register'
   const [assignmentTeacherId, setAssignmentTeacherId] = useState('')
+
+  const setTab = useCallback((nextTab) => {
+    setSearchParams(nextTab === 'register' ? {} : { tab: nextTab }, { replace: true })
+  }, [setSearchParams])
 
   const tabs = [
     { value: 'register',    label: 'Teacher Registration', icon: TAB_ICONS.register },

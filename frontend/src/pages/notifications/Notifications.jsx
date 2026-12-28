@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { extractError, notificationAPI, setupAPI, studentAPI } from '../../services/api'
 import { EmptyState, PageHeader, Skeleton } from '../../components/UI'
@@ -563,12 +564,19 @@ function FilterSheet({ open, filters, setFilters, onClose }) {
 }
 
 export default function Notifications() {
+  const [searchParams] = useSearchParams()
+  const initialStatus = searchParams.get('status') || ''
+  const validStatuses = useMemo(() => new Set(['', 'sent', 'queued', 'failed']), [])
   const [allRows, setAllRows] = useState([])
   const [summaryStats, setSummaryStats] = useState(null)
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [hasMore, setHasMore] = useState(false)
-  const [filters, setFilters] = useState({ notification_type: '', status: '', channel: '' })
+  const [filters, setFilters] = useState(() => ({
+    notification_type: '',
+    status: validStatuses.has(initialStatus) ? initialStatus : '',
+    channel: '',
+  }))
   const [filterOpen, setFilterOpen] = useState(false)
   const [sendOpen, setSendOpen] = useState(false)
   const [busy, setBusy] = useState('')

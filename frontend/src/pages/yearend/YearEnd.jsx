@@ -18,6 +18,7 @@
 //      promotions can be run even after a new year has been activated.
 
 import { useState, useEffect, useCallback } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { clearYearCache, jobsAPI, marksAPI, setupAPI, yearendAPI, extractError } from '../../services/api'
 import {
@@ -1586,9 +1587,9 @@ function OperationsTab({ years }) {
           Go to <strong>Students</strong>, find the student, click <strong>TC</strong>. The PDF opens for printing.
           The TC now includes attendance percentage (using the calendar-aware working day count).
         </p>
-        <a href="/students" className="btn btn-secondary" style={{ display: 'inline-flex', marginTop: 12, textDecoration: 'none' }}>
+        <Link to="/students" className="btn btn-secondary" style={{ display: 'inline-flex', marginTop: 12, textDecoration: 'none' }}>
           Go to Students →
-        </a>
+        </Link>
       </YeCard>
       <ConfirmModal
         open={!!confirmOp}
@@ -1935,7 +1936,14 @@ function AuditLogTab({ years }) {
 // for any other tabs that may need it, but is not passed to PromotionTab.
 // ─────────────────────────────────────────────────────────────────────────────
 export default function YearEnd() {
-  const [tab, setTab]                   = useState('lifecycle')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const validTabs = new Set(['lifecycle', 'promotion', 'operations', 'calendar', 'audit'])
+  const requestedTab = searchParams.get('tab')
+  const tab = validTabs.has(requestedTab) ? requestedTab : 'lifecycle'
+
+  const setTab = useCallback((nextTab) => {
+    setSearchParams(nextTab === 'lifecycle' ? {} : { tab: nextTab }, { replace: true })
+  }, [setSearchParams])
   const [years, setYears]               = useState([])
   const [currentYear, setCurrentYear]   = useState(null)
 

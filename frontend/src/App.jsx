@@ -78,13 +78,6 @@ function RoleRoute({ roles, children }) {
   return children
 }
 
-// Redirect parent to portal, admin/teacher to dashboard
-function SmartRoot() {
-  const role = getRole()
-  if (role === 'parent') return <Navigate to="/portal" replace />
-  return <Navigate to="/" replace />
-}
-
 function AuthHydrator() {
   useEffect(() => {
     const hydrateSession = () => {

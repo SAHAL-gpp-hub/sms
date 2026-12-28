@@ -1,8 +1,8 @@
 import React from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useParams, Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { homeworkAPI } from '../../services/api'
+import { extractError, homeworkAPI } from '../../services/api'
 import { PageHeader, SectionPanel, StatusBadge, EmptyState, IconArrowLeft } from '../../components/UI'
 
 // Tinted KPI card — soft background block, muted uppercase label, bold colored value
@@ -44,7 +44,6 @@ function KpiTintCard({ label, value, sub, tint, valueColor, borderColor }) {
 
 export default function HomeworkDetail() {
   const { id } = useParams()
-  const navigate = useNavigate()
 
   // 1. Homework details
   const homeworkQuery = useQuery({
@@ -77,9 +76,9 @@ export default function HomeworkDetail() {
 
   return (
     <div className="page-shell">
-      <button
-        onClick={() => navigate(-1)}
-        aria-label="Go back"
+      <Link
+        to="/homework"
+        aria-label="Back to homework list"
         style={{
           display: 'inline-flex',
           alignItems: 'center',
@@ -92,27 +91,22 @@ export default function HomeworkDetail() {
           background: 'transparent',
           border: 'none',
           borderRadius: '8px',
-          cursor: 'pointer',
+          textDecoration: 'none',
         }}
         onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-1, rgba(0,0,0,0.04))'; e.currentTarget.style.color = 'var(--text-primary)' }}
         onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-secondary)' }}
       >
         <IconArrowLeft />
-        Back
-      </button>
+        All Homework
+      </Link>
 
       <PageHeader
         title={hw.title}
         subtitle={`Class ${hw.class_name || hw.class_id} · ${hw.subject_name || 'Subject'}`}
         actions={
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            <Link to={`/homework/${id}/edit`} className="btn btn-secondary btn-md">
-              Edit Assignment
-            </Link>
-            <Link to="/homework" className="btn btn-secondary btn-md">
-              Back to List
-            </Link>
-          </div>
+          <Link to={`/homework/${id}/edit`} className="btn btn-secondary btn-sm">
+            Edit Assignment
+          </Link>
         }
       />
 
@@ -121,7 +115,7 @@ export default function HomeworkDetail() {
         className="kpi-grid"
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
           gap: '14px',
           marginBottom: 20,
         }}
@@ -164,13 +158,13 @@ export default function HomeworkDetail() {
             <div>
               <strong>Status: </strong>
               <StatusBadge status={hw.status === 'published' ? 'success' : 'neutral'}>
-                {hw.status.toUpperCase()}
+                {(hw.status || 'draft').toUpperCase()}
               </StatusBadge>
             </div>
             <div>
               <strong>Priority: </strong>
               <StatusBadge status={hw.priority === 'urgent' || hw.priority === 'high' ? 'error' : 'info'}>
-                {hw.priority.toUpperCase()}
+                {(hw.priority || 'normal').toUpperCase()}
               </StatusBadge>
             </div>
             <div>
@@ -197,8 +191,8 @@ export default function HomeworkDetail() {
                       <button
                         type="button"
                         onClick={() => {
-                          homeworkAPI.downloadAttachment(att.id, att.file_name).catch(() => {
-                            toast.error('Failed to download attachment')
+                          homeworkAPI.downloadAttachment(att.id, att.file_name).catch((err) => {
+                            toast.error(extractError(err) || 'Failed to download attachment')
                           })
                         }}
                         style={{

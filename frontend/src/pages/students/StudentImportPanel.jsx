@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 
@@ -313,8 +314,9 @@ export default function StudentImportPanel() {
     }
   }
 
+  const [searchParams] = useSearchParams()
   const isMobile = useIsMobile()
-  const [showImportPanel, setShowImportPanel] = useState(false)
+  const [showImportPanel, setShowImportPanel] = useState(() => searchParams.get('import') === '1')
   const [showBatches, setShowBatches] = useState(false)
 
   const skipRate = importSummary.total_rows

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 
-import { homeworkAPI, setupAPI, marksAPI } from '../../services/api'
+import { extractError, homeworkAPI, setupAPI, marksAPI } from '../../services/api'
 import { getAuthUser, getRole } from '../../services/auth'
 import { useAcademicYear } from '../../contexts/academicYearContext'
 import { PageHeader, SectionPanel, Select, Field } from '../../components/UI'
@@ -114,18 +114,26 @@ export default function HomeworkForm() {
         toast.success('Homework created successfully!')
       }
 
-      // If attachment selected, upload it
+      // If attachment selected, upload it (separate try so user knows homework was saved)
       if (selectedFile && hwId) {
-        const formData = new FormData()
-        formData.append('file', selectedFile)
-        await homeworkAPI.uploadAttachment(hwId, formData)
-        toast.success('Attachment uploaded!')
+        if (selectedFile.size > 20 * 1024 * 1024) {
+          toast.error('Homework saved, but attachment exceeds the 20MB limit.')
+        } else {
+          try {
+            const formData = new FormData()
+            formData.append('file', selectedFile)
+            await homeworkAPI.uploadAttachment(hwId, formData)
+            toast.success('Attachment uploaded!')
+          } catch (uploadErr) {
+            toast.error(`Homework saved, but attachment failed: ${extractError(uploadErr)}`)
+          }
+        }
       }
 
       queryClient.invalidateQueries({ queryKey: ['homework-list'] })
       navigate('/homework')
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Error saving homework.')
+      toast.error(extractError(err) || 'Error saving homework.')
     } finally {
       setSubmitting(false)
     }

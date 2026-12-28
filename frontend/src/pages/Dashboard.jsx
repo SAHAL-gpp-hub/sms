@@ -996,7 +996,7 @@ export default function Dashboard() {
     },
     {
       label: "Schedule",
-      to: "/yearend",
+      to: "/yearend?tab=calendar",
       colorClass: "cyan",
       icon: (
         <svg width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">

@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 
-import { homeworkAPI, marksAPI } from '../../services/api'
+import { extractError, homeworkAPI, marksAPI } from '../../services/api'
 import { usePortalContext } from '../../layouts/portalContext'
 import { PageHeader, EmptyState, StatusBadge, Select, Field } from '../../components/UI'
 
@@ -58,7 +58,7 @@ export default function PortalHomework() {
       queryClient.invalidateQueries({ queryKey: ['portal-homework'] })
     },
     onError: (err) => {
-      toast.error(err.response?.data?.detail || 'Failed to mark completed.')
+      toast.error(extractError(err) || 'Failed to mark completed.')
     },
   })
 
@@ -342,8 +342,8 @@ export default function PortalHomework() {
                             key={att.id}
                             type="button"
                             onClick={() => {
-                              homeworkAPI.downloadAttachment(att.id, att.file_name).catch(() => {
-                                toast.error('Failed to download attachment')
+                              homeworkAPI.downloadAttachment(att.id, att.file_name).catch((err) => {
+                                toast.error(extractError(err) || 'Failed to download attachment')
                               })
                             }}
                             className="portal-hw-att-link"
@@ -378,7 +378,9 @@ export default function PortalHomework() {
                           borderRadius: '8px',
                         }}
                       >
-                        Confirmed on {new Date(hw.my_completion?.completed_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                        {hw.my_completion?.completed_at
+                          ? `Confirmed on ${new Date(hw.my_completion.completed_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`
+                          : 'Completed'}
                       </div>
                     ) : (
                       <button
