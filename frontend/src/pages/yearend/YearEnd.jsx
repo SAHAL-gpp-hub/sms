@@ -37,7 +37,7 @@ const YE_CSS = `
     border: 1px solid var(--border-default);
     border-radius: 14px;
     box-shadow: var(--shadow-sm);
-    overflow: hidden;
+    overflow: visible;
     margin-bottom: 14px;
   }
   .ye-card-header {
@@ -46,6 +46,7 @@ const YE_CSS = `
     gap: 12px;
     padding: 14px 20px;
     border-bottom: 1px solid var(--border-subtle);
+    border-radius: 14px 14px 0 0;
     background: var(--gray-50);
   }
   .ye-card-icon {
@@ -383,7 +384,7 @@ function YearLifecycleTab({ years, onRefresh }) {
                       <summary style={{ fontSize: 11, color: 'var(--text-tertiary)', cursor: 'pointer', listStyle: 'none', fontWeight: 800 }}>
                         Advanced
                       </summary>
-                      <div style={{ position: 'absolute', right: 0, marginTop: 6, background: 'white', border: '1px solid var(--border-default)', borderRadius: 8, padding: 12, zIndex: 10, width: 280, boxShadow: 'var(--shadow-lg)' }}>
+                      <div style={{ position: 'absolute', right: 0, marginTop: 6, background: 'white', border: '1px solid var(--border-default)', borderRadius: 8, padding: 12, zIndex: 50, width: 280, boxShadow: 'var(--shadow-lg)' }}>
                         <div style={{ fontSize: 12, color: 'var(--danger-700)', marginBottom: 8 }}>
                           Force activation skips validation checks for missing classes, fees, or subjects.
                         </div>
