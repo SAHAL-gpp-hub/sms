@@ -589,6 +589,8 @@ function UsersTab() {
 
   const [resetTarget, setResetTarget] = useState(null)
   const [deactivateTarget, setDeactivateTarget] = useState(null)
+  const [deleteInviteTarget, setDeleteInviteTarget] = useState(null)
+  const [deletingInvite, setDeletingInvite] = useState(false)
   const [deactivating, setDeactivating] = useState(false)
   const [sendRegLinkOpen, setSendRegLinkOpen] = useState(false)
   const [secondaryAdminOpen, setSecondaryAdminOpen] = useState(false)
@@ -645,6 +647,21 @@ function UsersTab() {
   const handleRoleFilterChange = (value) => {
     setRoleFilter(value)
     setPage(1)
+  }
+
+  const handleDeleteInvite = async () => {
+    if (!deleteInviteTarget) return
+    setDeletingInvite(true)
+    try {
+      await adminAPI.deletePendingInvite(deleteInviteTarget.id)
+      toast.success(`Removed pending invite for ${deleteInviteTarget.email}`)
+      setDeleteInviteTarget(null)
+      fetchUsers()
+    } catch (err) {
+      toast.error(extractError(err))
+    } finally {
+      setDeletingInvite(false)
+    }
   }
 
   const handleDeactivate = async () => {
@@ -850,19 +867,27 @@ function UsersTab() {
                         Reset PW
                       </button>
                       {!user.is_active && user.role === 'teacher' ? (
-                        <button
-                          onClick={async () => {
-                            try {
-                              await adminAPI.resendTeacherInvite(user.id)
-                              toast.success(`Invite resent to ${user.name}`)
-                            } catch (err) {
-                              toast.error(extractError(err))
-                            }
-                          }}
-                          style={{ padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--brand-700)', background: 'var(--brand-50)', border: '1px solid var(--brand-100)', cursor: 'pointer', fontFamily: 'var(--font-sans)' }}
-                        >
-                          Resend Invite
-                        </button>
+                        <>
+                          <button
+                            onClick={async () => {
+                              try {
+                                await adminAPI.resendTeacherInvite(user.id)
+                                toast.success(`Invite resent to ${user.name}`)
+                              } catch (err) {
+                                toast.error(extractError(err))
+                              }
+                            }}
+                            style={{ padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--brand-700)', background: 'var(--brand-50)', border: '1px solid var(--brand-100)', cursor: 'pointer', fontFamily: 'var(--font-sans)' }}
+                          >
+                            Resend Invite
+                          </button>
+                          <button
+                            onClick={() => setDeleteInviteTarget(user)}
+                            style={{ padding: '4px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--danger-600)', background: 'var(--danger-50)', border: '1px solid var(--danger-100)', cursor: 'pointer', fontFamily: 'var(--font-sans)' }}
+                          >
+                            Delete
+                          </button>
+                        </>
                       ) : user.is_active ? (
                         <button
                           onClick={() => setDeactivateTarget(user)}
@@ -899,6 +924,16 @@ function UsersTab() {
         onConfirm={handleDeactivate}
         onCancel={() => setDeactivateTarget(null)}
         loading={deactivating}
+      />
+      <ConfirmModal
+        open={!!deleteInviteTarget}
+        title="Delete Pending Invite"
+        message={`Permanently remove the unregistered invite for "${deleteInviteTarget?.name}" (${deleteInviteTarget?.email})?`}
+        confirmLabel="Delete Invite"
+        confirmVariant="danger"
+        onConfirm={handleDeleteInvite}
+        onCancel={() => setDeleteInviteTarget(null)}
+        loading={deletingInvite}
       />
       {sendRegLinkOpen && <SendRegistrationLinkModal onClose={() => setSendRegLinkOpen(false)} />}
       {secondaryAdminOpen && (
@@ -1017,7 +1052,10 @@ function TeacherAssignmentsTab({ selectedTeacherId = '', onTeacherSelected }) {
   }, [onTeacherSelected])
 
   useEffect(() => {
-    adminAPI.listUsers({ role: 'teacher' }).then(r => setTeachers(r.data || []))
+    adminAPI.listUsers({ role: 'teacher' }).then(r => {
+      const activeOnly = (r.data || []).filter(t => t.is_active)
+      setTeachers(activeOnly)
+    })
   }, [])
 
   useEffect(() => {
@@ -1118,7 +1156,19 @@ function TeacherAssignmentsTab({ selectedTeacherId = '', onTeacherSelected }) {
     }
   }
 
-  const teacherOptions = teachers.map(t => ({ value: String(t.id), label: t.name }))
+  const nameCounts = useMemo(() => {
+    const counts = {}
+    teachers.forEach(t => {
+      const key = (t.name || '').trim().toLowerCase()
+      counts[key] = (counts[key] || 0) + 1
+    })
+    return counts
+  }, [teachers])
+  const teacherOptions = teachers.map(t => {
+    const key = (t.name || '').trim().toLowerCase()
+    const label = nameCounts[key] > 1 ? `${t.name} (${t.email})` : t.name
+    return { value: String(t.id), label }
+  })
   const classOptions   = classes.map(c => ({ value: String(c.id), label: `Std ${c.name} — ${c.division}` }))
   const yearOptions    = years.map(y => ({ value: String(y.id), label: y.label + (y.is_current ? ' (Current)' : '') }))
   const subjectOptions = subjects.map(s => ({ value: String(s.id), label: s.name }))
@@ -1891,6 +1941,8 @@ function TeacherRegistrationTab({ onOpenAssignments }) {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [resending, setResending] = useState(null)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleting, setDeleting] = useState(false)
   const [bulkResending, setBulkResending] = useState(false)
   const [form, setForm] = useState({ name: '', email: '' })
 
@@ -1952,6 +2004,21 @@ function TeacherRegistrationTab({ onOpenAssignments }) {
       toast.error(extractError(err))
     } finally {
       setResending(null)
+    }
+  }
+
+  const deletePendingInvite = async () => {
+    if (!deleteTarget) return
+    setDeleting(true)
+    try {
+      await adminAPI.deletePendingInvite(deleteTarget.id)
+      toast.success(`Removed pending invite for ${deleteTarget.email}`)
+      setDeleteTarget(null)
+      loadTeachers()
+    } catch (err) {
+      toast.error(extractError(err))
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -2017,7 +2084,7 @@ function TeacherRegistrationTab({ onOpenAssignments }) {
             </button>
           </div>
           <div style={{ marginTop: 14, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-            The teacher receives a `/portal/complete-registration` link, sets their own password, and becomes active automatically.
+            The teacher receives a setup link by email, sets their own password, and becomes active automatically.
           </div>
         </form>
 
@@ -2082,14 +2149,23 @@ function TeacherRegistrationTab({ onOpenAssignments }) {
                         </td>
                         <td style={{ textAlign: 'right' }}>
                           {!teacher.is_active ? (
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => resendInvite(teacher)}
-                              disabled={resending === teacher.id}
-                            >
-                              {resending === teacher.id ? <><span className="spinner" style={{ width: 12, height: 12 }} /> Resending...</> : 'Resend Link'}
-                            </button>
+                            <div style={{ display: 'inline-flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => resendInvite(teacher)}
+                                disabled={resending === teacher.id}
+                              >
+                                {resending === teacher.id ? <><span className="spinner" style={{ width: 12, height: 12 }} /> Resending...</> : 'Resend Link'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() => setDeleteTarget(teacher)}
+                              >
+                                Delete
+                              </button>
+                            </div>
                           ) : (
                             <button
                               type="button"
@@ -2109,6 +2185,17 @@ function TeacherRegistrationTab({ onOpenAssignments }) {
           )}
         </div>
       </div>
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete Pending Invite"
+        message={`Permanently remove the unregistered invite for "${deleteTarget?.name}" (${deleteTarget?.email})?`}
+        confirmLabel="Delete Invite"
+        confirmVariant="danger"
+        loading={deleting}
+        onConfirm={deletePendingInvite}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   )
 }

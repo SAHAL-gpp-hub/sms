@@ -624,6 +624,58 @@ def delete_user(
     return {"message": "User deactivated successfully"}
 
 
+@router.delete("/users/{user_id}/invite")
+def delete_pending_invite(
+    user_id: int,
+    db: Session = Depends(get_db),
+    _: CurrentUser = Depends(require_role("admin")),
+):
+    """Permanently delete a pending/inactive invited account that has no school records."""
+    from app.models.base_models import (
+        DataAuditLog,
+        Homework,
+        HomeworkCompletion,
+        NotificationLog,
+        OperationJob,
+    )
+
+    user = db.query(User).filter_by(id=user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Active users cannot be permanently deleted. Deactivate them instead.",
+        )
+
+    # Guard against deleting an account that already owns real records
+    has_assignments = db.query(TeacherClassAssignment).filter_by(teacher_id=user.id).first() is not None
+    has_homework = db.query(Homework).filter_by(teacher_id=user.id).first() is not None
+    has_hw_completion = db.query(HomeworkCompletion).filter_by(completed_by_user_id=user.id).first() is not None
+    has_correction = db.query(ProfileCorrectionRequest).filter_by(requested_by_user_id=user.id).first() is not None
+    has_notifications = db.query(NotificationLog).filter_by(user_id=user.id).first() is not None
+    if has_assignments or has_homework or has_hw_completion or has_correction or has_notifications:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This account has linked school records and cannot be permanently deleted.",
+        )
+
+    # Clear nullable references before deleting the user row
+    db.query(AuditLog).filter_by(performed_by=user.id).update({"performed_by": None}, synchronize_session=False)
+    db.query(DataAuditLog).filter_by(user_id=user.id).update({"user_id": None}, synchronize_session=False)
+    db.query(OperationJob).filter_by(actor_user_id=user.id).update({"actor_user_id": None}, synchronize_session=False)
+    db.query(NotificationOutbox).filter_by(sender_user_id=user.id).update({"sender_user_id": None}, synchronize_session=False)
+    db.query(ProfileCorrectionRequest).filter_by(resolved_by_user_id=user.id).update({"resolved_by_user_id": None}, synchronize_session=False)
+    db.query(Student).filter_by(parent_user_id=user.id).update({"parent_user_id": None}, synchronize_session=False)
+    db.query(StudentActivationRequest).filter_by(created_by_user_id=user.id).update({"created_by_user_id": None}, synchronize_session=False)
+
+    email = user.email
+    db.delete(user)
+    db.commit()
+    invalidate_current_user_cache(user_id)
+    return {"message": f"Deleted pending invite for {email}"}
+
+
 @router.post(
     "/teachers/{teacher_id}/assign-class",
     response_model=TeacherAssignmentOut,

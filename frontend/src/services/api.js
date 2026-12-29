@@ -692,6 +692,7 @@ export const adminAPI = {
   resendPendingTeacherInvites: () =>
     api.post('/admin/teachers/resend-pending-invites'),
   deleteUser:    (id)     => api.delete(`/admin/users/${id}`),
+  deletePendingInvite: (id) => api.delete(`/admin/users/${id}/invite`),
 
   listTeacherAssignments: (teacherId) =>
     api.get(`/admin/teachers/${teacherId}/assignments`),
