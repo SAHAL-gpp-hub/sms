@@ -1174,8 +1174,37 @@ def bulk_invite_portal_accounts(
     sent = 0
     failed = 0
     errors: list[str] = []
+    seen_emails: set[str] = set()
     if data.mode == "send":
         for student, account_type in candidates:
+            normalized_email = (student.guardian_email or "").strip().lower()
+            existing_parent = (
+                db.query(User)
+                .filter(func.lower(User.email) == normalized_email, User.role == "parent")
+                .first()
+            )
+            if existing_parent is not None:
+                # Sibling shares a parent email whose account already exists — auto-link without sending a duplicate email
+                student.parent_user_id = existing_parent.id
+                db.add(AuditLog(
+                    operation=AuditOperationEnum.parent_auto_linked,
+                    performed_by=current_user.id,
+                    affected_count=1,
+                    result="success",
+                    payload=json.dumps({
+                        "action": "parent_auto_linked",
+                        "source": "bulk_invite",
+                        "student_id": student.id,
+                        "parent_user_id": existing_parent.id,
+                    }),
+                ))
+                db.commit()
+                invalidate_current_user_cache(existing_parent.id)
+                already_linked_count += 1
+                continue
+            if normalized_email in seen_emails:
+                # Avoid spamming duplicate emails to the same family in one bulk run
+                continue
             try:
                 student_activation_service.create_activation_invite(
                     db,
@@ -1183,6 +1212,7 @@ def bulk_invite_portal_accounts(
                     account_type,
                     current_user.id,
                 )
+                seen_emails.add(normalized_email)
                 sent += 1
             except HTTPException as exc:
                 failed += 1

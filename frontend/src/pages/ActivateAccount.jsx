@@ -165,6 +165,8 @@ export default function ActivateAccount() {
   const [email, setEmail]                   = useState(stored.email || '')
   const [activationId, setActivationId]     = useState(stored.activationId || '')
   const [activationToken, setActivationToken] = useState(stored.activationToken || '')
+  const [accountExists, setAccountExists]   = useState(Boolean(stored.accountExists))
+  const [studentName, setStudentName]       = useState(stored.studentName || '')
   const [otp, setOtp]                       = useState('')
   const [password, setPassword]             = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -212,8 +214,8 @@ export default function ActivateAccount() {
   }, [accountType, activationBase, activationId, activationToken, email, identifier, loading, location.search, navigate])
 
   const persist = useCallback(next => {
-    saveState({ accountType, identifier, email, activationId, activationToken, resendAt, ...next })
-  }, [accountType, activationId, activationToken, email, identifier, resendAt])
+    saveState({ accountType, identifier, email, activationId, activationToken, accountExists, studentName, resendAt, ...next })
+  }, [accountType, activationId, activationToken, accountExists, studentName, email, identifier, resendAt])
 
   const start = async e => {
     e.preventDefault()
@@ -245,8 +247,12 @@ export default function ActivateAccount() {
     setLoading(true)
     try {
       const res = await studentAuthAPI.verifyOtp(activationId, otp)
+      const exists = Boolean(res.data.account_exists)
+      const name = res.data.student_name || ''
       setActivationToken(res.data.activation_token)
-      persist({ activationToken: res.data.activation_token })
+      setAccountExists(exists)
+      setStudentName(name)
+      persist({ activationToken: res.data.activation_token, accountExists: exists, studentName: name })
       navigate(`${activationBase}/password`)
     } catch (err) { toast.error(extractError(err)) }
     finally { setLoading(false) }
@@ -254,11 +260,13 @@ export default function ActivateAccount() {
 
   const complete = async e => {
     e.preventDefault()
-    if (password.length < 8) { toast.error('Password must be at least 8 characters'); return }
-    if (password !== confirmPassword) { toast.error('Passwords do not match'); return }
+    if (!accountExists) {
+      if (password.length < 8) { toast.error('Password must be at least 8 characters'); return }
+      if (password !== confirmPassword) { toast.error('Passwords do not match'); return }
+    }
     setLoading(true)
     try {
-      const res = await studentAuthAPI.completeRegistration(activationToken, password)
+      const res = await studentAuthAPI.completeRegistration(activationToken, accountExists ? null : password)
       setToken(res.data.access_token)
       setAuthUser(normalizeAuthUser(res.data))
       sessionStorage.removeItem(STORE_KEY)
@@ -615,6 +623,7 @@ export default function ActivateAccount() {
                 <h2 className="act-form-title">
                   {step === 'start'  ? <>Activate <em>Account</em></> :
                    step === 'verify' ? <>Verify <em>Code</em></> :
+                   accountExists     ? <>Link <em>Child</em></> :
                                        <>Set <em>Password</em></>}
                 </h2>
                 <span className="act-title-accent" />
@@ -623,7 +632,9 @@ export default function ActivateAccount() {
                     ? (inviteMode ? 'Checking your secure invite link…' : 'Enter the details from your admission receipt to get started.')
                     : step === 'verify'
                       ? `We sent a 6-digit code to ${email || 'your email'}.`
-                      : "Create a strong password you'll use to sign in."}
+                      : accountExists
+                        ? 'Your parent account is already active — no new password needed.'
+                        : "Create a strong password you'll use to sign in."}
                 </p>
 
                 {/* ── Start ── */}
@@ -702,8 +713,30 @@ export default function ActivateAccount() {
                   </form>
                 )}
 
-                {/* ── Password ── */}
-                {step === 'password' && (
+                {/* ── Password / Link Existing Account ── */}
+                {step === 'password' && accountExists && (
+                  <form onSubmit={complete}>
+                    <div style={{
+                      background: '#f0fdf4',
+                      border: '1px solid #bbf7d0',
+                      borderRadius: '14px',
+                      padding: '16px',
+                      marginBottom: '18px',
+                      fontSize: '13.5px',
+                      lineHeight: 1.55,
+                      color: '#166534',
+                    }}>
+                      Your parent account is already active for <strong>{email || 'this email'}</strong>.
+                      Tap below to link <strong>{studentName || 'this child'}</strong> to your existing
+                      account using the same login.
+                    </div>
+                    <button className="act-submit" disabled={loading}>
+                      {loading ? <><SpinnerSVG />Linking…</> : <><ShieldSVG />Link Child to My Account&nbsp;&nbsp;<ArrowSVG /></>}
+                    </button>
+                  </form>
+                )}
+
+                {step === 'password' && !accountExists && (
                   <form onSubmit={complete}>
                     <div className="act-fields">
                       <div className="act-field">

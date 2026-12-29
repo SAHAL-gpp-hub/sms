@@ -508,11 +508,19 @@ def verify_otp(db: Session, activation_id: str, otp: str) -> dict:
         activation.student_id,
         payload={"account_type": activation.account_type, "activation_id": activation.activation_id},
     )
+    existing_parent = (
+        db.query(User)
+        .filter_by(email=activation.destination, role="parent")
+        .first()
+    )
+    student = db.query(Student).filter_by(id=activation.student_id).first()
     db.commit()
     return {
         "activation_token": token,
         "account_type": activation.account_type,
         "expires_in_minutes": settings.ACTIVATION_TOKEN_EXPIRE_MINUTES,
+        "account_exists": existing_parent is not None,
+        "student_name": student.name_en if student else None,
     }
 
 
@@ -530,10 +538,7 @@ def _validate_activation_token(token: str) -> tuple[str, str]:
     return activation_id, account_type
 
 
-def complete_registration(db: Session, activation_token: str, password: str) -> Token:
-    if len(password) < 8:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Password must be at least 8 characters.")
-
+def complete_registration(db: Session, activation_token: str, password: str | None = None) -> Token:
     activation_id, account_type = _validate_activation_token(activation_token)
     now = _utcnow()
     activation = (
@@ -585,6 +590,11 @@ def complete_registration(db: Session, activation_token: str, password: str) -> 
             db.commit()
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This email is already used by another portal role.")
         if user is None:
+            if not password or len(password) < 8:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Password must be at least 8 characters.",
+                )
             user = User(
                 name=student.father_name or f"Parent of {student.name_en}",
                 email=activation.destination,

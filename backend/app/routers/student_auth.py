@@ -60,11 +60,13 @@ class VerifyOTPResponse(BaseModel):
     activation_token: str
     account_type: str
     expires_in_minutes: int
+    account_exists: bool = False
+    student_name: str | None = None
 
 
 class CompleteRegistrationRequest(BaseModel):
     activation_token: str
-    password: str
+    password: str | None = None
 
 
 class AcceptInviteRequest(BaseModel):

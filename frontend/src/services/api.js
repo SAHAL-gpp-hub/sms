@@ -410,7 +410,7 @@ export const studentAuthAPI = {
   resendOtp:      (activationId) => api.post('/student-auth/resend-otp', { activation_id: activationId }),
   acceptInvite:   (inviteToken) => api.post('/student-auth/accept-invite', { invite_token: inviteToken }),
   verifyOtp:      (activationId, otp) => api.post('/student-auth/verify-otp', { activation_id: activationId, otp }),
-  completeRegistration: (activationToken, password) =>
+  completeRegistration: (activationToken, password = null) =>
     api.post('/student-auth/complete-registration', { activation_token: activationToken, password }),
 }
 
