@@ -150,7 +150,7 @@ export default function Sidebar({ open, onClose }) {
         label: 'Classroom',
         items: visibleGroups.flatMap(group => group.items).filter(item => (
           item.to === '/' || item.to === '/attendance' || item.to === '/marks' || item.to === '/students' || item.to === '/homework' || item.to === '/reports'
-        )).map(item => item.to === '/' ? { ...item, label: 'Today' } : item),
+        )).map(item => item.to === '/students' ? { ...item, label: 'My Classes' } : item.to === '/' ? { ...item, label: 'Today' } : item),
       }]
     }
     if (role === 'admin') {

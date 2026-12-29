@@ -34,6 +34,20 @@ def list_students(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(require_role("admin", "teacher", "parent")),
 ):
+    if current_user.role == "teacher":
+        if class_id is not None and class_id not in current_user.assigned_class_ids:
+            raise HTTPException(status_code=403, detail="You are not assigned to this class")
+        items, total = student_service.get_students_page(
+            db=db,
+            class_id=class_id,
+            class_ids=current_user.assigned_class_ids if class_id is None else None,
+            search=search,
+            academic_year_id=academic_year_id,
+            branch_id=branch_id,
+            limit=limit,
+            offset=offset,
+        )
+        return {"items": items, "total": total, "limit": limit, "offset": offset}
     if current_user.role == "parent":
         if not current_user.linked_student_ids:
             return {"items": [], "total": 0, "limit": limit, "offset": offset}
@@ -48,7 +62,6 @@ def list_students(
             offset=offset,
         )
         return {"items": items, "total": total, "limit": limit, "offset": offset}
-    # Admin and teacher can view all students (write operations remain admin-only)
     items, total = student_service.get_students_page(
         db=db,
         class_id=class_id,
@@ -67,12 +80,8 @@ def get_student(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(require_role("admin", "teacher", "parent")),
 ):
-    if current_user.role == "parent":
-        ensure_student_access(db, current_user, student_id)
-    student = student_service.get_student(db, student_id)
-    if not student:
-        raise HTTPException(status_code=404, detail="Student not found")
-    return student
+    ensure_student_access(db, current_user, student_id)
+    return student_service.get_student(db, student_id)
 
 
 @router.put("/{student_id}", response_model=StudentOut)

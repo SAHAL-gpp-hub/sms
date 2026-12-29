@@ -285,6 +285,8 @@ def get_students(
     query = get_students_query(db, branch_id=branch_id).filter(Student.status == StudentStatusEnum.Active)
     if class_id is not None or class_ids or academic_year_id is not None:
         query = query.join(Enrollment, Enrollment.student_id == Student.id)
+    if class_id is None and class_ids is not None and len(class_ids) == 0:
+        return []
     if class_id is not None:
         query = query.filter(Enrollment.class_id == class_id)
     elif class_ids:
@@ -326,6 +328,8 @@ def get_students_page(
     query = get_students_query(db, branch_id=branch_id).filter(Student.status == StudentStatusEnum.Active)
     if class_id is not None or class_ids or academic_year_id is not None:
         query = query.join(Enrollment, Enrollment.student_id == Student.id)
+    if class_id is None and class_ids is not None and len(class_ids) == 0:
+        return []
     if class_id is not None:
         query = query.filter(Enrollment.class_id == class_id)
     elif class_ids:

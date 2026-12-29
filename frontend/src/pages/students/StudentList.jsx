@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { studentAPI, setupAPI, extractError } from '../../services/api'
-import { getRole } from '../../services/auth'
+import { getAuthUser, getRole } from '../../services/auth'
 import { PageHeader, SearchInput, Select, TableSkeleton, EmptyState, ConfirmModal, StatusBadge, FilterRow } from '../../components/UI'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import StudentImportPanel from './StudentImportPanel'
@@ -218,7 +218,12 @@ export default function StudentList() {
     enabled: selectedYearId != null && Number.isFinite(Number(selectedYearId)) && Number(selectedYearId) > 0,
     queryFn: async () => {
       const r = await setupAPI.getClasses(selectedYearId)
-      return r.data || []
+      const all = r.data || []
+      if (!isAdmin) {
+        const assignedIds = getAuthUser()?.assignedClassIds ?? []
+        return assignedIds.length > 0 ? all.filter(c => assignedIds.includes(c.id)) : []
+      }
+      return all
     },
   })
 
@@ -292,7 +297,7 @@ export default function StudentList() {
   return (
     <div>
       <PageHeader
-        title="Students"
+        title={isAdmin ? 'Students' : 'My Classes'}
         subtitle={loading
           ? 'Loading...'
           : `${totalStudents} active student${totalStudents !== 1 ? 's' : ''}${classFilter ? ' in selected class' : ''}${selectedYear?.label ? ` · ${selectedYear.label}` : ''}`}
