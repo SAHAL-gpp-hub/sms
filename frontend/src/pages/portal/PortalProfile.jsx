@@ -23,7 +23,7 @@ function ProfileRow({ label, value }) {
 
 function Section({ title, children }) {
   return (
-    <div style={{ background:'white', borderRadius:'16px', padding:'14px 16px', marginBottom:'12px', boxShadow:'0 1px 4px rgba(0,0,0,0.05)' }}>
+    <div style={{ background:'white', borderRadius:'16px', padding:'14px 16px', marginBottom:'0', boxShadow:'0 1px 4px rgba(0,0,0,0.05)', minWidth:0, overflow:'hidden' }}>
       <div style={{ fontSize:'10.5px', fontWeight:800, color:'#94a3b8', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:'4px' }}>{title}</div>
       {children}
     </div>
@@ -51,7 +51,7 @@ function StudentProfileCard({ student, index, isActive, onClick }) {
       </div>
       <div style={{ flex:1, minWidth:0 }}>
         <div style={{ fontSize:'13.5px', fontWeight:800, color: isActive ? color : '#0f172a', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{student.name_en}</div>
-        <div style={{ fontSize:'11px', color:'#64748b', fontWeight:600, marginTop:'1px' }}>
+        <div style={{ fontSize:'11px', color:'#64748b', fontWeight:600, marginTop:'1px', overflowWrap:'anywhere' }}>
           {student.class_label || 'Class not assigned'} · Roll {student.roll_number || '—'} · {student.student_id}
         </div>
       </div>
@@ -126,17 +126,19 @@ export default function PortalProfile() {
   return (
     <>
       <style>{`
-        .portal-profile-layout { display: grid; gap: 12px; }
+        .portal-profile-layout { display: grid; gap: 12px; width: 100%; min-width: 0; }
         .portal-profile-side,
-        .portal-profile-main { display: grid; gap: 12px; align-content: start; }
-        @media (min-width: 900px) {
+        .portal-profile-main { display: grid; gap: 12px; align-content: start; min-width: 0; width: 100%; }
+        @media (min-width: 960px) {
           .portal-profile-layout {
-            grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
-            gap: 14px;
+            grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+            gap: 16px;
+            align-items: start;
           }
           .portal-profile-side {
             position: sticky;
             top: 12px;
+            z-index: 1;
           }
         }
       `}</style>
@@ -165,7 +167,7 @@ export default function PortalProfile() {
           )}
 
           {/* Avatar card */}
-          <div style={{ background:'white', borderRadius:'18px', padding:'22px 20px', textAlign:'center', boxShadow:'0 1px 4px rgba(0,0,0,0.06)' }}>
+          <div style={{ background:'white', borderRadius:'18px', padding:'22px 20px', textAlign:'center', boxShadow:'0 1px 4px rgba(0,0,0,0.06)', minWidth:0, overflow:'hidden' }}>
             {loading ? (
               <>
                 <div style={{ width:'72px', height:'72px', borderRadius:'50%', background:'#f0f7f7', margin:'0 auto 12px' }} />
@@ -177,7 +179,7 @@ export default function PortalProfile() {
                 <div style={{ width:'70px', height:'70px', borderRadius:'50%', background:`linear-gradient(135deg,${avatarColor},${avatarColor}bb)`, display:'flex', alignItems:'center', justifyContent:'center', margin:'0 auto 12px', fontSize:'24px', fontWeight:900, color:'white', boxShadow:`0 4px 16px ${avatarColor}44` }}>
                   {inits}
                 </div>
-                <div style={{ fontSize:'18px', fontWeight:900, color:'#0f172a', letterSpacing:'-0.02em' }}>{profile?.name_en || authUser?.name || '—'}</div>
+                <div style={{ fontSize:'18px', fontWeight:900, color:'#0f172a', letterSpacing:'-0.02em', wordBreak:'break-word' }}>{profile?.name_en || authUser?.name || '—'}</div>
                 {profile?.name_gu && <div style={{ fontSize:'14px', color:'#64748b', marginTop:'2px', fontWeight:600 }}>{profile.name_gu}</div>}
                 <div style={{ display:'flex', gap:'8px', justifyContent:'center', marginTop:'10px', flexWrap:'wrap' }}>
                   {profile?.student_id && (
@@ -236,7 +238,7 @@ export default function PortalProfile() {
 
               <Section title="Request Correction">
                 <form onSubmit={submitCorrection} style={{ display:'grid', gap:'10px' }}>
-                  <div style={{ display:'grid', gridTemplateColumns:'minmax(120px, 180px) 1fr', gap:'8px' }}>
+                  <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(150px, 1fr))', gap:'8px' }}>
                     <select
                       value={correction.field_name}
                       onChange={e => setCorrection(f => ({ ...f, field_name:e.target.value }))}
