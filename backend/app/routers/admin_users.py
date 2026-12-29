@@ -634,9 +634,12 @@ def delete_pending_invite(
     from app.models.base_models import (
         DataAuditLog,
         Homework,
+        HomeworkActivityLog,
         HomeworkCompletion,
         NotificationLog,
         OperationJob,
+        PortalActivationInvite,
+        ImportBatch,
     )
 
     user = db.query(User).filter_by(id=user_id).first()
@@ -652,22 +655,24 @@ def delete_pending_invite(
     has_assignments = db.query(TeacherClassAssignment).filter_by(teacher_id=user.id).first() is not None
     has_homework = db.query(Homework).filter_by(teacher_id=user.id).first() is not None
     has_hw_completion = db.query(HomeworkCompletion).filter_by(completed_by_user_id=user.id).first() is not None
+    has_hw_activity = db.query(HomeworkActivityLog).filter_by(user_id=user.id).first() is not None
     has_correction = db.query(ProfileCorrectionRequest).filter_by(requested_by_user_id=user.id).first() is not None
-    has_notifications = db.query(NotificationLog).filter_by(user_id=user.id).first() is not None
-    if has_assignments or has_homework or has_hw_completion or has_correction or has_notifications:
+    if has_assignments or has_homework or has_hw_completion or has_hw_activity or has_correction:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This account has linked school records and cannot be permanently deleted.",
         )
 
     # Clear nullable references before deleting the user row
+    db.query(Student).filter_by(parent_user_id=user.id).update({"parent_user_id": None}, synchronize_session=False)
+    db.query(ImportBatch).filter_by(created_by_user_id=user.id).update({"created_by_user_id": None}, synchronize_session=False)
+    db.query(Homework).filter_by(deleted_by=user.id).update({"deleted_by": None}, synchronize_session=False)
     db.query(AuditLog).filter_by(performed_by=user.id).update({"performed_by": None}, synchronize_session=False)
+    db.query(PortalActivationInvite).filter_by(created_by_user_id=user.id).update({"created_by_user_id": None}, synchronize_session=False)
+    db.query(NotificationLog).filter_by(sender_user_id=user.id).update({"sender_user_id": None}, synchronize_session=False)
     db.query(DataAuditLog).filter_by(user_id=user.id).update({"user_id": None}, synchronize_session=False)
     db.query(OperationJob).filter_by(actor_user_id=user.id).update({"actor_user_id": None}, synchronize_session=False)
-    db.query(NotificationOutbox).filter_by(sender_user_id=user.id).update({"sender_user_id": None}, synchronize_session=False)
     db.query(ProfileCorrectionRequest).filter_by(resolved_by_user_id=user.id).update({"resolved_by_user_id": None}, synchronize_session=False)
-    db.query(Student).filter_by(parent_user_id=user.id).update({"parent_user_id": None}, synchronize_session=False)
-    db.query(StudentActivationRequest).filter_by(created_by_user_id=user.id).update({"created_by_user_id": None}, synchronize_session=False)
 
     email = user.email
     db.delete(user)
