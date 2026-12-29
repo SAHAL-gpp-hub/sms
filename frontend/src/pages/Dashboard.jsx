@@ -743,6 +743,7 @@ export default function Dashboard() {
   const isTeacher = authUser?.role === 'teacher'
   const { selectedYearId } = useAcademicYear()
   const [classAttendancePeriod, setClassAttendancePeriod] = useState('today')
+  const [showAttModal, setShowAttModal] = useState(false)
 
   // 1. Fetch main dashboard stats
   const statsQuery = useQuery({
@@ -883,12 +884,38 @@ export default function Dashboard() {
   // School-wide attendance from stats
   const schoolAttendanceSummary = useMemo(() => {
     const s = stats?.attendance_summary
+    const present = s?.present ?? 0
+    const absent = s?.absent ?? 0
+    const notMarked = s?.not_marked ?? 0
+    const total = s?.total ?? 0
+    const marked = present + absent
     return {
-      present: s?.present ?? 0,
-      total: s?.total ?? 0,
-      pct: s?.total > 0 ? Math.round((s.present / s.total) * 1000) / 10 : 0,
+      present,
+      absent,
+      notMarked,
+      marked,
+      total,
+      pct: total > 0 ? Math.round((present / total) * 1000) / 10 : 0,
+      markedPct: marked > 0 ? Math.round((present / marked) * 1000) / 10 : null,
     }
   }, [stats])
+
+  const todayClassBreakdown = useMemo(() => {
+    const raw = classAttendanceQuery.data || []
+    const rows = raw.map(({ displayName, days }) => {
+      const todayEntry = days.length > 0 ? days[days.length - 1] : null
+      const pct = todayEntry?.attendance_pct ?? null
+      const color = pct == null ? '#94a3b8'
+        : pct >= 90 ? '#10b981'
+        : pct >= 75 ? '#3b82f6'
+        : pct >= 60 ? '#f59e0b'
+        : '#ef4444'
+      return { name: displayName, pct, color }
+    })
+    const pending = rows.filter(r => r.pct == null)
+    const marked = rows.filter(r => r.pct != null).sort((a, b) => a.pct - b.pct)
+    return { total: rows.length, pending, marked }
+  }, [classAttendanceQuery.data])
 
   // Best and lowest class from classAttendanceRows
   const { bestClass, lowestClass } = useMemo(() => {
@@ -1026,8 +1053,21 @@ export default function Dashboard() {
       {/* 1. Top KPI Row — 3 cards */}
       <div className="premium-kpi-grid admin-kpi-grid">
 
-        {/* KPI 1: Students Attendance */}
-        <div className="premium-kpi-card kpi-card-full-mobile" style={{ justifyContent: 'space-between' }}>
+        {/* KPI 1: Students Attendance (clickable for detailed summary popup) */}
+        <div
+          className="premium-kpi-card kpi-card-full-mobile"
+          role="button"
+          tabIndex={0}
+          onClick={() => setShowAttModal(true)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              setShowAttModal(true)
+            }
+          }}
+          style={{ justifyContent: 'space-between', cursor: 'pointer' }}
+          aria-label="View detailed attendance summary"
+        >
           <div className="premium-kpi-card-header">
             <div className="premium-kpi-icon-wrapper" style={{ background: '#f0fdf4', color: '#10b981' }}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1036,9 +1076,12 @@ export default function Dashboard() {
               </svg>
             </div>
             {loading ? null : (
-              <span className={`premium-trend-badge ${schoolAttendanceSummary.pct >= 85 ? 'up' : 'down'}`}>
-                {schoolAttendanceSummary.pct}%
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span className={`premium-trend-badge ${schoolAttendanceSummary.pct >= 85 ? 'up' : 'down'}`}>
+                  {schoolAttendanceSummary.pct}%
+                </span>
+                <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--brand-600)' }}>Details →</span>
+              </div>
             )}
           </div>
           <div className="premium-kpi-body" style={{ gap: 6 }}>
@@ -1293,6 +1336,151 @@ export default function Dashboard() {
             })}
           </div>
         </SectionPanel>
+      )}
+
+      {/* Attendance Summary Detail Popup */}
+      {showAttModal && (
+        <div
+          onClick={() => setShowAttModal(false)}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 200,
+            background: 'rgba(15,23,42,0.55)', backdropFilter: 'blur(4px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%', maxWidth: 520, maxHeight: '88vh',
+              background: 'var(--surface-0)', borderRadius: 16,
+              border: '1px solid var(--border-default)',
+              boxShadow: '0 20px 50px rgba(15,23,42,0.25)',
+              display: 'flex', flexDirection: 'column', overflow: 'hidden',
+            }}
+          >
+            <div style={{
+              padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12,
+            }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: 'var(--text-primary)' }}>
+                  Today&apos;s Attendance Summary
+                </h3>
+                <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+                  {today} · {schoolAttendanceSummary.total} active students
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setShowAttModal(false)}
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ padding: '16px 20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+                <div style={{ padding: '12px 14px', borderRadius: 12, background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', color: '#15803d', letterSpacing: '0.05em' }}>Present</div>
+                  <div style={{ fontSize: 22, fontWeight: 800, color: '#166534', marginTop: 2 }}>{schoolAttendanceSummary.present}</div>
+                  <div style={{ fontSize: 11.5, color: '#15803d' }}>students marked present</div>
+                </div>
+                <div style={{ padding: '12px 14px', borderRadius: 12, background: '#fef2f2', border: '1px solid #fecaca' }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', color: '#b91c1c', letterSpacing: '0.05em' }}>Absent</div>
+                  <div style={{ fontSize: 22, fontWeight: 800, color: '#991b1b', marginTop: 2 }}>{schoolAttendanceSummary.absent}</div>
+                  <div style={{ fontSize: 11.5, color: '#b91c1c' }}>students marked absent</div>
+                </div>
+                <div style={{ padding: '12px 14px', borderRadius: 12, background: '#fffbeb', border: '1px solid #fde68a' }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', color: '#b45309', letterSpacing: '0.05em' }}>Not Marked</div>
+                  <div style={{ fontSize: 22, fontWeight: 800, color: '#92400e', marginTop: 2 }}>{schoolAttendanceSummary.notMarked}</div>
+                  <div style={{ fontSize: 11.5, color: '#b45309' }}>students pending entry</div>
+                </div>
+                <div style={{ padding: '12px 14px', borderRadius: 12, background: '#eff6ff', border: '1px solid #bfdbfe' }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', color: '#1d4ed8', letterSpacing: '0.05em' }}>Classes Marked</div>
+                  <div style={{ fontSize: 22, fontWeight: 800, color: '#1e40af', marginTop: 2 }}>
+                    {todayClassBreakdown.marked.length} / {todayClassBreakdown.total}
+                  </div>
+                  <div style={{ fontSize: 11.5, color: '#1d4ed8' }}>
+                    {schoolAttendanceSummary.markedPct != null ? `${schoolAttendanceSummary.markedPct}% of marked` : 'No entries yet'}
+                  </div>
+                </div>
+              </div>
+
+              {schoolAttendanceSummary.notMarked > 0 && (
+                <div style={{
+                  padding: '10px 14px', borderRadius: 10,
+                  background: '#fffbeb', border: '1px solid #fde68a',
+                  fontSize: 12.5, color: '#92400e', lineHeight: 1.5,
+                }}>
+                  <strong>Note:</strong> School-wide rate shows <strong>{schoolAttendanceSummary.pct}%</strong> because{' '}
+                  <strong>{todayClassBreakdown.pending.length} class{todayClassBreakdown.pending.length === 1 ? '' : 'es'}</strong>{' '}
+                  ({schoolAttendanceSummary.notMarked} students) haven&apos;t submitted attendance yet.
+                  {schoolAttendanceSummary.markedPct != null && (
+                    <> Among marked students, attendance is <strong>{schoolAttendanceSummary.markedPct}%</strong>.</>
+                  )}
+                </div>
+              )}
+
+              {todayClassBreakdown.pending.length > 0 && (
+                <div>
+                  <div style={{ fontSize: 11.5, fontWeight: 800, textTransform: 'uppercase', color: 'var(--text-tertiary)', letterSpacing: '0.05em', marginBottom: 8 }}>
+                    Not Marked Yet ({todayClassBreakdown.pending.length})
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {todayClassBreakdown.pending.map(c => (
+                      <span
+                        key={c.name}
+                        style={{
+                          padding: '5px 10px', borderRadius: 999,
+                          fontSize: 12, fontWeight: 700,
+                          background: '#fffbeb', color: '#b45309',
+                          border: '1px solid #fde68a',
+                        }}
+                      >
+                        {c.name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <div style={{ fontSize: 11.5, fontWeight: 800, textTransform: 'uppercase', color: 'var(--text-tertiary)', letterSpacing: '0.05em', marginBottom: 8 }}>
+                  Marked Today ({todayClassBreakdown.marked.length})
+                </div>
+                {todayClassBreakdown.marked.length === 0 ? (
+                  <div style={{ fontSize: 13, color: 'var(--text-tertiary)' }}>No classes have submitted attendance yet today.</div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {todayClassBreakdown.marked.map(c => (
+                      <div key={c.name} style={{ display: 'grid', gridTemplateColumns: '88px 1fr 48px', alignItems: 'center', gap: 10 }}>
+                        <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>{c.name}</span>
+                        <div style={{ height: 8, borderRadius: 999, background: 'var(--gray-100)', overflow: 'hidden' }}>
+                          <div style={{ height: '100%', width: `${c.pct}%`, borderRadius: 999, background: c.color }} />
+                        </div>
+                        <span style={{ fontSize: 12.5, fontWeight: 800, color: c.color, textAlign: 'right' }}>{c.pct}%</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div style={{
+              padding: '12px 20px', borderTop: '1px solid var(--border-subtle)',
+              background: 'var(--surface-1)', display: 'flex', justifyContent: 'flex-end', gap: 8,
+            }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setShowAttModal(false)}>
+                Close
+              </button>
+              <Link to="/attendance" className="btn btn-primary" style={{ textDecoration: 'none' }}>
+                Open Attendance →
+              </Link>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )
