@@ -329,7 +329,7 @@ def get_students_page(
     if class_id is not None or class_ids or academic_year_id is not None:
         query = query.join(Enrollment, Enrollment.student_id == Student.id)
     if class_id is None and class_ids is not None and len(class_ids) == 0:
-        return []
+        return [], 0
     if class_id is not None:
         query = query.filter(Enrollment.class_id == class_id)
     elif class_ids:
