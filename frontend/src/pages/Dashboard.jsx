@@ -756,17 +756,18 @@ export default function Dashboard() {
   })
   const stats = statsQuery.data
 
-  // 2. Fetch teacher count dynamically via role counts
+  // 2. Fetch active teacher count (matches Teacher Assignments list; excludes pending invites)
   const teachersQuery = useQuery({
     queryKey: ['admin-teachers-count', selectedYearId],
     enabled: !isTeacher && Boolean(selectedYearId),
     queryFn: async () => {
-      const r = await adminAPI.listUsers({ page: 1, page_size: 1 })
-      return r.data?.role_counts?.teacher || 1
+      const r = await adminAPI.listUsers({ role: 'teacher' })
+      const list = Array.isArray(r.data) ? r.data : (r.data?.items || [])
+      return list.filter(t => t.is_active).length
     },
     staleTime: 60_000,
   })
-  const teacherCount = teachersQuery.data ?? 1
+  const teacherCount = teachersQuery.data ?? 0
 
   // 3. Fetch action queue / notification counts
   const actionQueueQuery = useQuery({
@@ -1084,7 +1085,7 @@ export default function Dashboard() {
             <span className="premium-kpi-number">
               {teachersQuery.isError ? '—' : teachersQuery.isLoading ? '...' : teacherCount}
             </span>
-            <span className="premium-kpi-label">Total Teachers</span>
+            <span className="premium-kpi-label">Active Teachers</span>
           </div>
         </div>
 
