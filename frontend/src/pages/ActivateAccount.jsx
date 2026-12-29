@@ -1,5 +1,5 @@
 // ActivateAccount.jsx — Redesigned to match Login page split-layout
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import logo from '../assets/logo.svg'
@@ -174,6 +174,7 @@ export default function ActivateAccount() {
   const [inviteMode, setInviteMode]         = useState(false)
   const [resendAt, setResendAt]             = useState(stored.resendAt || null)
   const [secondsLeft, setSecondsLeft]       = useState(0)
+  const inviteAttemptedRef                  = useRef(null)
 
   const step = location.pathname.includes('/verify')   ? 'verify'
     : location.pathname.includes('/password') ? 'password'
@@ -197,7 +198,8 @@ export default function ActivateAccount() {
 
   useEffect(() => {
     const inviteToken = new URLSearchParams(location.search).get('invite')
-    if (!inviteToken || activationId || loading) return
+    if (!inviteToken || activationId || inviteAttemptedRef.current === inviteToken) return
+    inviteAttemptedRef.current = inviteToken
     setInviteMode(true)
     setLoading(true)
     studentAuthAPI.acceptInvite(inviteToken)
@@ -205,13 +207,13 @@ export default function ActivateAccount() {
         const next = { activationId: res.data.activation_id, resendAt: res.data.resend_available_at }
         setActivationId(next.activationId)
         setResendAt(next.resendAt)
-        saveState({ accountType, identifier, email, activationToken, ...next })
+        saveState({ accountType, identifier, email, activationToken, accountExists, studentName, ...next })
         toast.success('Activation code sent. Check the invited email inbox.')
         navigate(`${activationBase}/verify`, { replace: true })
       })
       .catch(err => toast.error(extractError(err)))
       .finally(() => setLoading(false))
-  }, [accountType, activationBase, activationId, activationToken, email, identifier, loading, location.search, navigate])
+  }, [accountType, accountExists, activationBase, activationId, activationToken, email, identifier, location.search, navigate, studentName])
 
   const persist = useCallback(next => {
     saveState({ accountType, identifier, email, activationId, activationToken, accountExists, studentName, resendAt, ...next })
